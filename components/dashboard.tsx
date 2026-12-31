@@ -12,6 +12,7 @@ type Resolution = {
   progress_update_permission?: string; created_by?: string;
 };
 type Update = { id: string; author_id: string; entry_type: string; body: string; numeric_value: number | null; created_at: string };
+type ResolutionStep = { id: string; resolution_id: string; title: string; completed_at: string | null; sort_order: number };
 type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number" };
 const categories = [
   { name: "Health & fitness", icon: Activity, tint: "rose", desc: "Feel stronger, healthier and more energised." },
@@ -69,6 +70,11 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const [show, setShow] = useState(false);
   const [selected, setSelected] = useState<Resolution | null>(null);
   const [updates, setUpdates] = useState<Update[]>([]);
+  const [steps, setSteps] = useState<ResolutionStep[]>([]);
+  const [stepTitle, setStepTitle] = useState("");
+  const [stepsBusy, setStepsBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
   const [loadingUpdates, setLoadingUpdates] = useState(false);
   const [updateText, setUpdateText] = useState("");
   const [updateType, setUpdateType] = useState<"progress" | "comment">("progress");
@@ -113,10 +119,14 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     setResolutions(v => [data as Resolution, ...v]); resetBuilder(); setShow(false); setSaving(false);
   }
   async function openResolution(r: Resolution) {
-    setSelected(r); setUpdates([]); setUpdateText(""); setLoadingUpdates(true);
+    setSelected(r); setUpdates([]); setSteps([]); setUpdateText(""); setStepTitle(""); setLoadingUpdates(true); setStatusError("");
     const supabase = createClient();
-    const { data, error } = await supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", r.id).order("created_at", { ascending: false });
-    if (!error) setUpdates((data || []) as Update[]);
+    const [updatesResult, stepsResult] = await Promise.all([
+      supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", r.id).order("created_at", { ascending: false }),
+      supabase.from("resolution_steps").select("id,resolution_id,title,completed_at,sort_order").eq("resolution_id", r.id).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+    ]);
+    if (!updatesResult.error) setUpdates((updatesResult.data || []) as Update[]);
+    if (!stepsResult.error) setSteps((stepsResult.data || []) as ResolutionStep[]);
     setLoadingUpdates(false);
   }
   async function addUpdate(e: FormEvent) {
@@ -129,12 +139,46 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     if (error) { alert(error.message); setUpdateBusy(false); return; }
     setUpdates(v => [data as Update, ...v]); setUpdateText(""); setUpdateBusy(false);
   }
-  async function changeStatus(status: string) {
-    if (!selected) return;
+  async function addStep(e: FormEvent) {
+    e.preventDefault();
+    if (!selected || !stepTitle.trim()) return;
+    setStepsBusy(true);
     const supabase = createClient();
-    const { error } = await supabase.from("resolutions").update({ status }).eq("id", selected.id);
-    if (error) { alert(error.message); return; }
-    setSelected({ ...selected, status }); setResolutions(v => v.map(r => r.id === selected.id ? { ...r, status } : r));
+    const { data, error } = await supabase.from("resolution_steps").insert({
+      resolution_id: selected.id, title: stepTitle.trim(), sort_order: steps.length,
+    }).select("id,resolution_id,title,completed_at,sort_order").single();
+    if (error) { setStatusError(`Could not add step: ${error.message}`); setStepsBusy(false); return; }
+    setSteps(v => [...v, data as ResolutionStep]); setStepTitle(""); setStepsBusy(false);
+  }
+  async function toggleStep(step: ResolutionStep) {
+    if (!selected) return;
+    setStepsBusy(true); setStatusError("");
+    const completed_at = step.completed_at ? null : new Date().toISOString();
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolution_steps").update({ completed_at }).eq("id", step.id).select("id,resolution_id,title,completed_at,sort_order").single();
+    if (error) { setStatusError(`Could not update step: ${error.message}`); setStepsBusy(false); return; }
+    setSteps(v => v.map(item => item.id === step.id ? data as ResolutionStep : item)); setStepsBusy(false);
+  }
+  async function deleteStep(step: ResolutionStep) {
+    if (!selected) return;
+    setStepsBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { error } = await supabase.from("resolution_steps").delete().eq("id", step.id);
+    if (error) { setStatusError(`Could not delete step: ${error.message}`); setStepsBusy(false); return; }
+    setSteps(v => v.filter(item => item.id !== step.id)); setStepsBusy(false);
+  }
+  async function changeStatus(status: string) {
+    if (!selected || statusBusy || selected.status === status) return;
+    setStatusBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolutions").update({ status }).eq("id", selected.id).select("id,status").single();
+    if (error || !data) {
+      setStatusError(`Could not update resolution status: ${error?.message || "No record was updated. Check your permissions and try again."}`);
+      setStatusBusy(false); return;
+    }
+    setSelected(v => v ? { ...v, status: data.status } : v);
+    setResolutions(v => v.map(r => r.id === selected.id ? { ...r, status: data.status } : r));
+    setStatusBusy(false);
   }
   async function signOut() { const supabase = createClient(); await supabase.auth.signOut(); router.push("/"); router.refresh(); }
 
@@ -173,7 +217,12 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
       <div className="detail-meta"><span><Target size={14}/> {selected.measurement_type || "completion"}</span>{selected.target_date && <span><CalendarDays size={14}/> Due {selected.target_date}</span>}<span className={`visibility-pill ${selected.visibility}`}>{selected.visibility === "shared" ? "Shared" : "Just me"}</span></div>
       {selected.category_details && Object.keys(selected.category_details).length > 0 && <section className="detail-section"><h3>Plan</h3>{Object.entries(selected.category_details).filter(([,v]) => v).map(([k,v]) => <p key={k}><b>{k.replaceAll("_"," ")}:</b> {v}</p>)}</section>}
       {selected.success_criteria && <section className="detail-section"><h3>Success measure</h3><p>{selected.measurement_type === "frequency" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""} · ${selected.success_criteria.frequency || "weekly"}` : selected.measurement_type === "numeric" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""}` : selected.success_criteria.custom_description || "Record progress as you go."}</p></section>}
-      <div className="detail-status"><label>Status<select value={selected.status} onChange={e => changeStatus(e.target.value)}><option value="active">In progress</option><option value="paused">Paused</option><option value="completed">Completed</option><option value="archived">Archived</option></select></label></div>
+      <section className="detail-section resolution-steps"><div className="steps-heading"><div><h3>Steps</h3><p className="muted">Break this resolution into small actions you can tick off.</p></div><span className="steps-count">{steps.filter(step => step.completed_at).length}/{steps.length}</span></div>
+        <form className="step-form" onSubmit={addStep}><input value={stepTitle} onChange={e => setStepTitle(e.target.value)} placeholder="Add a step…" maxLength={160} required/><button type="submit" className="primary-button" disabled={stepsBusy || !stepTitle.trim()}>{stepsBusy ? "Saving…" : "Add step"}</button></form>
+        {steps.length > 0 ? <ul className="step-list">{steps.map(step => <li key={step.id} className={step.completed_at ? "step-item completed" : "step-item"}><label><input type="checkbox" checked={!!step.completed_at} disabled={stepsBusy} onChange={() => toggleStep(step)}/><span>{step.title}</span></label><button type="button" className="step-delete" aria-label={`Delete ${step.title}`} title="Delete step" disabled={stepsBusy} onClick={() => deleteStep(step)}><X size={15}/></button></li>)}</ul> : <p className="muted">No steps yet. Add the first one above.</p>}
+      </section>
+      <div className="detail-status"><label>Status<select value={selected.status} disabled={statusBusy} onChange={e => changeStatus(e.target.value)}><option value="active">In progress</option><option value="paused">Paused</option><option value="completed">Completed</option><option value="archived">Archived</option></select></label>{statusBusy && <span className="muted">Saving status…</span>}</div>
+      {statusError && <p className="form-error" role="alert">{statusError}</p>}
       <section className="detail-section"><h3><MessageCircle size={16}/> Progress & updates</h3>{selected.allow_progress_updates !== false && <form className="update-form" onSubmit={addUpdate}><select value={updateType} onChange={e => setUpdateType(e.target.value as "progress" | "comment")}><option value="progress">Progress update</option>{selected.allow_comments !== false && <option value="comment">Comment</option>}</select><textarea rows={3} value={updateText} onChange={e => setUpdateText(e.target.value)} placeholder="What progress have you made? Add a note, reflection or next step." required/><button className="primary-button full" disabled={updateBusy || !updateText.trim()}>{updateBusy ? "Posting…" : "Post update"}</button></form>}{loadingUpdates ? <p className="muted">Loading timeline…</p> : updates.length ? <div className="timeline">{updates.map(u => <article className="timeline-item" key={u.id}><div className="timeline-dot"/><div><div className="timeline-heading"><b>{u.entry_type === "comment" ? "Comment" : "Progress update"}</b><time>{new Date(u.created_at).toLocaleString()}</time></div><p>{u.body}</p></div></article>)}</div> : <p className="muted">No updates yet. Add the first one above.</p>}</section>
     </div></div>}
   </main>;
