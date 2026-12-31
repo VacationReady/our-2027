@@ -96,3 +96,26 @@
 .journal-card { max-width: 760px; }
 .reflection-entry { min-width: 0; width: 100%; }
 .reflection-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.overview-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0 30px;
+}
+.overview-stat {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--line, #e8e5df);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+.overview-stat span { color: var(--muted, #777); font-size: 12px; }
+.overview-stat b { font-size: 25px; font-weight: 650; }
+@media (max-width: 560px) {
+  .overview-stats { gap: 8px; }
+  .overview-stat { padding: 12px 10px; }
+  .overview-stat span { font-size: 10px; }
+  .overview-stat b { font-size: 21px; }
+}
