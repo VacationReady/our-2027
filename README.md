@@ -40,10 +40,10 @@ For an existing database, do not rerun the initial schema. Apply only migrations
 Run these once, in order, after the initial schema (skip any already successfully applied):
 
 1. `20270101_category_specific_resolution_builder.sql`
-2. `20270101_resolution_updates.sql`
-3. `20270101_resolution_steps.sql`
-4. `20270101_individual_resolution_targets.sql`
-5. `20270101_progress_permission_policy_fix.sql`
+2. `20270101_individual_resolution_targets.sql`
+3. `20270101_progress_permission_policy_fix.sql`
+4. `20270101_resolution_steps.sql`
+5. `20270101_resolution_updates.sql`
 
 ## Deployment workflow
 
