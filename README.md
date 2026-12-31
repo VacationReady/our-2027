@@ -29,7 +29,8 @@ For an existing database, do not rerun the initial schema. Apply only migrations
 - Six category-specific resolution forms
 - Personal and shared resolutions
 - Individual target rows for each partner on a shared resolution
-- Combined totals when both partners use the same unit
+- Combined totals when both partners use the same unit and tracking period
+- Dated progress entries with individual history and automatic daily, weekly, monthly or yearly period summaries
 - Resolution steps with completion and deletion
 - Resolution status changes, editing and creator-only deletion
 - Progress updates and comments
@@ -47,6 +48,7 @@ Run these once, in order, after the initial schema (skip any already successfull
 4. `20270101_resolution_steps.sql`
 5. `20270101_resolution_updates.sql`
 6. `20270101_enable_dashboard_realtime.sql`
+7. `20270101_dated_progress_tracking.sql`
 
 ## Deployment workflow
 
@@ -57,13 +59,11 @@ Run these once, in order, after the initial schema (skip any already successfull
 
 ## Important current limitations
 
-- Individual target progress is a manually maintained cumulative value, not yet a dated activity log or automatically resetting weekly/monthly counter.
-- Progress targets are still manually maintained cumulative values; dated entries and automatic weekly/monthly resets are not implemented.
-- Live updates depend on Supabase Realtime being enabled for the tables in the new migration; notifications are not implemented.
+- Live updates require the Realtime migration(s) to have been applied; notifications are not implemented.
 - Reflection entries can be created, edited by their author, and deleted by their author.
+- Progress period totals are calculated from dated entries; historical lifetime totals remain available separately.
 - Automated end-to-end tests, offline caching and native push notifications still need implementation.
-- Offline caching and native push notifications are not implemented.
 
 ## Security notes
 
-Only the public Supabase publishable/anon key belongs in browser environment variables. Never expose a service-role key in client code or `NEXT_PUBLIC_*`. Row Level Security policies protect household, resolution, target, update, step and reflection records. Test personal/private visibility with both household accounts before production use.
+Only the public Supabase publishable/anon key belongs in browser environment variables. Never expose a service-role key in client code or `NEXT_PUBLIC_*`. Row Level Security policies protect household, resolution, target, dated progress, update, step and reflection records. Test personal/private visibility with both household accounts before production use.
