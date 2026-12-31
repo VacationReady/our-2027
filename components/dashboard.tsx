@@ -82,6 +82,7 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const [reflectionBody, setReflectionBody] = useState("");
   const [reflectionVisibility, setReflectionVisibility] = useState("personal");
   const [reflectionBusy, setReflectionBusy] = useState(false);
+  const [editingReflectionId, setEditingReflectionId] = useState<string | null>(null);
   const [updates, setUpdates] = useState<Update[]>([]);
   const [steps, setSteps] = useState<ResolutionStep[]>([]);
   const [targets, setTargets] = useState<ResolutionTarget[]>([]);
@@ -306,12 +307,35 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     if (!reflectionBody.trim()) return;
     setReflectionBusy(true); setStatusError("");
     const supabase = createClient();
-    const { data, error } = await supabase.from("reflections").insert({
-      household_id: householdId, author_id: currentUserId, title: reflectionTitle.trim(),
-      body: reflectionBody.trim(), visibility: reflectionVisibility, reflected_on: new Date().toISOString().slice(0,10),
-    }).select("id,author_id,title,body,visibility,reflected_on,created_at").single();
-    if (error) { setStatusError(`Could not save reflection: ${error.message}`); setReflectionBusy(false); return; }
-    setReflections(v => [data as Reflection, ...v]); setReflectionTitle(""); setReflectionBody(""); setReflectionBusy(false);
+    const values = {
+      title: reflectionTitle.trim(), body: reflectionBody.trim(), visibility: reflectionVisibility,
+    };
+    if (editingReflectionId) {
+      const { data, error } = await supabase.from("reflections").update(values)
+        .eq("id", editingReflectionId).eq("author_id", currentUserId)
+        .select("id,author_id,title,body,visibility,reflected_on,created_at").single();
+      if (error || !data) {
+        setStatusError(`Could not update reflection: ${error?.message || "Only the author can edit this reflection."}`);
+        setReflectionBusy(false); return;
+      }
+      setReflections(v => v.map(item => item.id === data.id ? data as Reflection : item));
+    } else {
+      const { data, error } = await supabase.from("reflections").insert({
+        household_id: householdId, author_id: currentUserId, ...values,
+        reflected_on: new Date().toISOString().slice(0,10),
+      }).select("id,author_id,title,body,visibility,reflected_on,created_at").single();
+      if (error) { setStatusError(`Could not save reflection: ${error.message}`); setReflectionBusy(false); return; }
+      setReflections(v => [data as Reflection, ...v]);
+    }
+    setReflectionTitle(""); setReflectionBody(""); setReflectionVisibility("personal");
+    setEditingReflectionId(null); setReflectionBusy(false);
+  }
+  function beginEditReflection(reflection: Reflection) {
+    setEditingReflectionId(reflection.id);
+    setReflectionTitle(reflection.title || "");
+    setReflectionBody(reflection.body);
+    setReflectionVisibility(reflection.visibility);
+    setStatusError("");
   }
   async function deleteReflection(reflection: Reflection) {
     if (reflection.author_id !== currentUserId || !window.confirm("Delete this reflection?")) return;
@@ -338,8 +362,8 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     </div>
     {journalOpen && <div className="modal-backdrop" onClick={() => setJournalOpen(false)}><div className="modal-card detail-card journal-card" onClick={e => e.stopPropagation()}>
       <div className="modal-top"><div><div className="eyebrow">PAUSE & LOOK BACK</div><h2>Our reflections</h2><p className="subheading">Capture what is changing, what matters and what you want to remember.</p></div><button className="icon-button" onClick={() => setJournalOpen(false)} aria-label="Close journal"><X size={19}/></button></div>
-      <form className="detail-section" onSubmit={saveReflection}><label>Title (optional)<input maxLength={120} value={reflectionTitle} onChange={e => setReflectionTitle(e.target.value)} placeholder="A small win, a lesson, a moment…"/></label><label>Your reflection<textarea rows={4} required value={reflectionBody} onChange={e => setReflectionBody(e.target.value)} placeholder="What went well? What felt difficult? What do you want to remember?"/></label><label>Who can see this?<select value={reflectionVisibility} onChange={e => setReflectionVisibility(e.target.value)}><option value="personal">Just me</option><option value="shared">Both of us</option></select></label><button className="primary-button full" disabled={reflectionBusy || !reflectionBody.trim()}>{reflectionBusy ? "Saving…" : "Save reflection"}</button></form>{statusError && <p className="form-error" role="alert">{statusError}</p>}
-      <section className="detail-section"><h3>Previous reflections</h3>{reflections.length ? <div className="timeline">{reflections.map(item => <article className="timeline-item" key={item.id}><div className="timeline-dot"/><div className="reflection-entry"><div className="timeline-heading"><b>{item.title || "Reflection"}</b><time>{new Date(item.reflected_on + "T12:00:00").toLocaleDateString()}</time></div><p>{item.body}</p><div className="timeline-heading"><span className="muted">{item.visibility === "shared" ? "Shared" : "Private"} · {members.find(m => m.id === item.author_id)?.name || "You"}</span>{item.author_id === currentUserId && <button type="button" className="step-delete" onClick={() => deleteReflection(item)} aria-label="Delete reflection"><X size={14}/></button>}</div></div></article>)}</div> : <p className="muted">No reflections yet. Your first entry can be a small win or a lesson learned.</p>}</section>
+      <form className="detail-section" onSubmit={saveReflection}><div className="steps-heading"><h3>{editingReflectionId ? "Edit reflection" : "New reflection"}</h3>{editingReflectionId && <button type="button" className="text-button" onClick={() => { setEditingReflectionId(null); setReflectionTitle(""); setReflectionBody(""); setReflectionVisibility("personal"); }}>Cancel edit</button>}</div><label>Title (optional)<input maxLength={120} value={reflectionTitle} onChange={e => setReflectionTitle(e.target.value)} placeholder="A small win, a lesson, a moment…"/></label><label>Your reflection<textarea rows={4} required value={reflectionBody} onChange={e => setReflectionBody(e.target.value)} placeholder="What went well? What felt difficult? What do you want to remember?"/></label><label>Who can see this?<select value={reflectionVisibility} onChange={e => setReflectionVisibility(e.target.value)}><option value="personal">Just me</option><option value="shared">Both of us</option></select></label><button className="primary-button full" disabled={reflectionBusy || !reflectionBody.trim()}>{reflectionBusy ? "Saving…" : editingReflectionId ? "Save changes" : "Save reflection"}</button></form>{statusError && <p className="form-error" role="alert">{statusError}</p>}
+      <section className="detail-section"><h3>Previous reflections</h3>{reflections.length ? <div className="timeline">{reflections.map(item => <article className="timeline-item" key={item.id}><div className="timeline-dot"/><div className="reflection-entry"><div className="timeline-heading"><b>{item.title || "Reflection"}</b><time>{new Date(item.reflected_on + "T12:00:00").toLocaleDateString()}</time></div><p>{item.body}</p><div className="timeline-heading"><span className="muted">{item.visibility === "shared" ? "Shared" : "Private"} · {members.find(m => m.id === item.author_id)?.name || "You"}</span>{item.author_id === currentUserId && <div className="builder-inline"><button type="button" className="text-button" onClick={() => beginEditReflection(item)}>Edit</button><button type="button" className="step-delete" onClick={() => deleteReflection(item)} aria-label="Delete reflection"><X size={14}/></button></div>}</div></div></article>)}</div> : <p className="muted">No reflections yet. Your first entry can be a small win or a lesson learned.</p>}</section>
     </div></div>}
     {show && <div className="modal-backdrop" onClick={() => setShow(false)}><div className="modal-card resolution-builder" onClick={e => e.stopPropagation()}>
       <div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION</div><h2>Build a resolution</h2><p className="subheading">Choose a category to reveal its tailored questions.</p></div><button className="icon-button" onClick={() => setShow(false)} aria-label="Close"><X size={19}/></button></div>
