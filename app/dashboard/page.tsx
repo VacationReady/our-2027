@@ -12,6 +12,8 @@ export default async function DashboardPage() {
   const { data: membership } = await supabase.from("household_members").select("household_id").eq("user_id", user.id).maybeSingle();
   if (!membership) return <HouseholdSetup name={profile?.full_name || user.user_metadata?.full_name || "there"} />;
 
+  const { data: householdMembers } = await supabase.from("household_members").select("user_id, profiles(full_name)").eq("household_id", membership.household_id);
+
   const { data: resolutions } = await supabase.from("resolutions")
     .select("id,title,description,category,visibility,status,created_at,measurement_type,success_criteria,category_details,tracking_frequency,target_date,allow_comments,allow_progress_updates,progress_update_permission,created_by")
     .eq("household_id", membership.household_id)
@@ -24,5 +26,7 @@ export default async function DashboardPage() {
     householdName={household?.name || "Our 2027"}
     inviteCode={household?.invite_code || ""}
     resolutions={resolutions || []}
+    members={(householdMembers || []).map((member: any) => ({ id: member.user_id, name: member.profiles?.full_name || "Partner" }))}
+    currentUserId={user.id}
   />;
 }
