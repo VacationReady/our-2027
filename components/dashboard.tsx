@@ -70,6 +70,11 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const [resolutions, setResolutions] = useState(initial);
   const [show, setShow] = useState(false);
   const [selected, setSelected] = useState<Resolution | null>(null);
+  const [editingResolution, setEditingResolution] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [resolutionBusy, setResolutionBusy] = useState(false);
   const [updates, setUpdates] = useState<Update[]>([]);
   const [steps, setSteps] = useState<ResolutionStep[]>([]);
   const [targets, setTargets] = useState<ResolutionTarget[]>([]);
@@ -172,6 +177,40 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     if (error) { setStatusError(`Could not delete step: ${error.message}`); setStepsBusy(false); return; }
     setSteps(v => v.filter(item => item.id !== step.id)); setStepsBusy(false);
   }
+  function beginEditResolution() {
+    if (!selected) return;
+    setEditTitle(selected.title);
+    setEditDescription(selected.description || "");
+    setEditDate(selected.target_date || "");
+    setEditingResolution(true);
+  }
+  async function saveResolutionEdits(e: FormEvent) {
+    e.preventDefault();
+    if (!selected || !editTitle.trim()) return;
+    setResolutionBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolutions")
+      .update({ title: editTitle.trim(), description: editDescription.trim(), target_date: editDate || null })
+      .eq("id", selected.id).eq("created_by", currentUserId)
+      .select("id,title,description,target_date").single();
+    if (error || !data) {
+      setStatusError(`Could not save resolution: ${error?.message || "Only the creator can edit this resolution."}`);
+      setResolutionBusy(false); return;
+    }
+    setSelected(v => v ? { ...v, title: data.title, description: data.description, target_date: data.target_date } : v);
+    setResolutions(v => v.map(r => r.id === selected.id ? { ...r, title: data.title, description: data.description, target_date: data.target_date } : r));
+    setEditingResolution(false); setResolutionBusy(false);
+  }
+  async function deleteResolution() {
+    if (!selected || selected.created_by !== currentUserId) return;
+    if (!window.confirm(`Delete "${selected.title}" and all its steps and progress history? This cannot be undone.`)) return;
+    setResolutionBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { error } = await supabase.from("resolutions").delete().eq("id", selected.id).eq("created_by", currentUserId);
+    if (error) { setStatusError(`Could not delete resolution: ${error.message}`); setResolutionBusy(false); return; }
+    setResolutions(v => v.filter(r => r.id !== selected.id));
+    setSelected(null); setResolutionBusy(false);
+  }
   async function saveTarget(targetRow: ResolutionTarget) {
     setTargetBusy(targetRow.id); setStatusError("");
     const supabase = createClient();
@@ -232,7 +271,8 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
       </form>
     </div></div>}
     {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="modal-card detail-card" onClick={e => e.stopPropagation()}>
-      <div className="modal-top"><div><div className="eyebrow">{selected.category}</div><h2>{selected.title}</h2><p className="subheading">{selected.description || "Your resolution for 2027."}</p></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={19}/></button></div>
+      <div className="modal-top"><div><div className="eyebrow">{selected.category}</div><h2>{selected.title}</h2><p className="subheading">{selected.description || "Your resolution for 2027."}</p></div><div className="modal-actions">{selected.created_by === currentUserId && <><button type="button" className="text-button" onClick={beginEditResolution}>Edit</button><button type="button" className="step-delete" disabled={resolutionBusy} onClick={deleteResolution} aria-label="Delete resolution" title="Delete resolution"><X size={16}/></button></>}<button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={19}/></button></div></div>
+      {editingResolution && <form className="detail-section" onSubmit={saveResolutionEdits}><label>Resolution title<input required maxLength={120} value={editTitle} onChange={e => setEditTitle(e.target.value)}/></label><label>Description<textarea rows={3} value={editDescription} onChange={e => setEditDescription(e.target.value)}/></label><label>Target date<input type="date" value={editDate} onChange={e => setEditDate(e.target.value)}/></label><div className="builder-inline"><button className="primary-button" disabled={resolutionBusy || !editTitle.trim()}>{resolutionBusy ? "Saving…" : "Save changes"}</button><button type="button" className="outline-button" onClick={() => setEditingResolution(false)}>Cancel</button></div></form>}
       <div className="detail-meta"><span><Target size={14}/> {selected.measurement_type || "completion"}</span>{selected.target_date && <span><CalendarDays size={14}/> Due {selected.target_date}</span>}<span className={`visibility-pill ${selected.visibility}`}>{selected.visibility === "shared" ? "Shared" : "Just me"}</span></div>
       {selected.category_details && Object.keys(selected.category_details).length > 0 && <section className="detail-section"><h3>Plan</h3>{Object.entries(selected.category_details).filter(([,v]) => v).map(([k,v]) => <p key={k}><b>{k.replaceAll("_"," ")}:</b> {v}</p>)}</section>}
       {selected.success_criteria && <section className="detail-section"><h3>Success measure</h3><p>{selected.measurement_type === "frequency" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""} · ${selected.success_criteria.frequency || "weekly"}` : selected.measurement_type === "numeric" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""}` : selected.success_criteria.custom_description || "Record progress as you go."}</p></section>}
