@@ -32,7 +32,8 @@ For an existing database, do not rerun the initial schema. Apply only migrations
 - Resolution steps with completion and deletion
 - Resolution status changes, editing and creator-only deletion
 - Progress updates and comments
-- Private and shared reflection journal
+- Private and shared reflection journal with author-only editing and deletion
+- Live Supabase Realtime updates across both partners' devices
 - Responsive dashboard overview and installable app manifest/icon
 
 ## Database migrations
@@ -44,6 +45,7 @@ Run these once, in order, after the initial schema (skip any already successfull
 3. `20270101_progress_permission_policy_fix.sql`
 4. `20270101_resolution_steps.sql`
 5. `20270101_resolution_updates.sql`
+6. `20270101_enable_dashboard_realtime.sql`
 
 ## Deployment workflow
 
@@ -55,8 +57,9 @@ Run these once, in order, after the initial schema (skip any already successfull
 ## Important current limitations
 
 - Individual target progress is a manually maintained cumulative value, not yet a dated activity log or automatically resetting weekly/monthly counter.
-- Dashboard changes are refreshed on page load; live realtime updates and notifications are not implemented.
-- Reflection entries can be created and deleted, but not edited.
+- Progress targets are still manually maintained cumulative values; dated entries and automatic weekly/monthly resets are not implemented.
+- Live updates depend on Supabase Realtime being enabled for the tables in the new migration; notifications are not implemented.
+- Reflection entries can be created, edited by their author, and deleted by their author.
 - Account password recovery and automated end-to-end tests still need implementation.
 - Offline caching and native push notifications are not implemented.
 
