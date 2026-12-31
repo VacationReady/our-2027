@@ -13,6 +13,7 @@ type Resolution = {
 };
 type Update = { id: string; author_id: string; entry_type: string; body: string; numeric_value: number | null; created_at: string };
 type ResolutionStep = { id: string; resolution_id: string; title: string; completed_at: string | null; sort_order: number };
+type ResolutionTarget = { id: string; resolution_id: string; owner_id: string; target_value: number | null; current_value: number; unit: string; tracking_frequency: string };
 type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number" };
 const categories = [
   { name: "Health & fitness", icon: Activity, tint: "rose", desc: "Feel stronger, healthier and more energised." },
@@ -65,12 +66,14 @@ const measurementOptions = [
   { value: "custom", label: "Custom", description: "Define your own measure of success" },
 ];
 
-export default function Dashboard({ name, householdId, householdName, inviteCode, resolutions: initial }: { name: string; householdId: string; householdName: string; inviteCode: string; resolutions: Resolution[] }) {
+export default function Dashboard({ name, householdId, householdName, inviteCode, resolutions: initial, members, currentUserId }: { name: string; householdId: string; householdName: string; inviteCode: string; resolutions: Resolution[]; members: { id: string; name: string }[]; currentUserId: string }) {
   const [resolutions, setResolutions] = useState(initial);
   const [show, setShow] = useState(false);
   const [selected, setSelected] = useState<Resolution | null>(null);
   const [updates, setUpdates] = useState<Update[]>([]);
   const [steps, setSteps] = useState<ResolutionStep[]>([]);
+  const [targets, setTargets] = useState<ResolutionTarget[]>([]);
+  const [targetBusy, setTargetBusy] = useState<string | null>(null);
   const [stepTitle, setStepTitle] = useState("");
   const [stepsBusy, setStepsBusy] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -121,12 +124,14 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   async function openResolution(r: Resolution) {
     setSelected(r); setUpdates([]); setSteps([]); setUpdateText(""); setStepTitle(""); setLoadingUpdates(true); setStatusError("");
     const supabase = createClient();
-    const [updatesResult, stepsResult] = await Promise.all([
+    const [updatesResult, stepsResult, targetsResult] = await Promise.all([
       supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", r.id).order("created_at", { ascending: false }),
       supabase.from("resolution_steps").select("id,resolution_id,title,completed_at,sort_order").eq("resolution_id", r.id).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+      supabase.from("resolution_targets").select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").eq("resolution_id", r.id),
     ]);
     if (!updatesResult.error) setUpdates((updatesResult.data || []) as Update[]);
     if (!stepsResult.error) setSteps((stepsResult.data || []) as ResolutionStep[]);
+    if (!targetsResult.error) setTargets((targetsResult.data || []) as ResolutionTarget[]);
     setLoadingUpdates(false);
   }
   async function addUpdate(e: FormEvent) {
@@ -166,6 +171,20 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     const { error } = await supabase.from("resolution_steps").delete().eq("id", step.id);
     if (error) { setStatusError(`Could not delete step: ${error.message}`); setStepsBusy(false); return; }
     setSteps(v => v.filter(item => item.id !== step.id)); setStepsBusy(false);
+  }
+  async function saveTarget(targetRow: ResolutionTarget) {
+    setTargetBusy(targetRow.id); setStatusError("");
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolution_targets")
+      .update({ target_value: targetRow.target_value, current_value: targetRow.current_value, unit: targetRow.unit, tracking_frequency: targetRow.tracking_frequency, updated_at: new Date().toISOString() })
+      .eq("id", targetRow.id).eq("owner_id", currentUserId)
+      .select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").single();
+    if (error || !data) {
+      setStatusError(`Could not save your individual target: ${error?.message || "No target was updated."}`);
+      setTargetBusy(null); return;
+    }
+    setTargets(v => v.map(item => item.id === data.id ? data as ResolutionTarget : item));
+    setTargetBusy(null);
   }
   async function changeStatus(status: string) {
     if (!selected || statusBusy || selected.status === status) return;
@@ -217,6 +236,16 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
       <div className="detail-meta"><span><Target size={14}/> {selected.measurement_type || "completion"}</span>{selected.target_date && <span><CalendarDays size={14}/> Due {selected.target_date}</span>}<span className={`visibility-pill ${selected.visibility}`}>{selected.visibility === "shared" ? "Shared" : "Just me"}</span></div>
       {selected.category_details && Object.keys(selected.category_details).length > 0 && <section className="detail-section"><h3>Plan</h3>{Object.entries(selected.category_details).filter(([,v]) => v).map(([k,v]) => <p key={k}><b>{k.replaceAll("_"," ")}:</b> {v}</p>)}</section>}
       {selected.success_criteria && <section className="detail-section"><h3>Success measure</h3><p>{selected.measurement_type === "frequency" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""} · ${selected.success_criteria.frequency || "weekly"}` : selected.measurement_type === "numeric" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""}` : selected.success_criteria.custom_description || "Record progress as you go."}</p></section>}
+      {selected.visibility === "shared" && <section className="detail-section"><div className="steps-heading"><div><h3>Our individual targets</h3><p className="muted">You each have your own target and progress towards the shared resolution.</p></div></div>
+        {targets.length === 0 ? <p className="muted">Individual targets are being prepared. Close and reopen this resolution in a moment.</p> : <>
+          {(() => { const comparable = targets.length > 0 && targets.every(t => t.unit === targets[0].unit && t.target_value !== null); const totalTarget = targets.reduce((sum,t) => sum + (Number(t.target_value) || 0),0); const totalCurrent = targets.reduce((sum,t) => sum + (Number(t.current_value) || 0),0); return comparable ? <div className="detail-success"><b>Combined progress</b><p>{totalCurrent} / {totalTarget} {targets[0].unit} · {totalTarget > 0 ? Math.min(100, Math.round(totalCurrent / totalTarget * 100)) : 0}%</p></div> : null; })()}
+          {targets.map(t => { const person = members.find(m => m.id === t.owner_id); const mine = t.owner_id === currentUserId; return <div className="target-card" key={t.id}><div className="steps-heading"><b>{mine ? "Your target" : (person?.name || "Partner") + "'s target"}</b><span className="muted">{t.current_value} / {t.target_value ?? "—"} {t.unit}</span></div>
+            <div className="builder-inline"><label>Target<input type="number" min="0" step="any" disabled={!mine} value={t.target_value ?? ""} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, target_value: e.target.value === "" ? null : Number(e.target.value) } : x))}/></label><label>Unit<input disabled={!mine} value={t.unit} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, unit: e.target.value } : x))} placeholder="e.g. sessions, km, NZD"/></label></div>
+            <div className="builder-inline"><label>Current progress<input type="number" min="0" step="any" disabled={!mine} value={t.current_value} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, current_value: Number(e.target.value) || 0 } : x))}/></label><label>Tracking period<select disabled={!mine} value={t.tracking_frequency} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, tracking_frequency: e.target.value } : x))}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="once">One-off</option></select></label></div>
+            {mine && <button type="button" className="primary-button" disabled={targetBusy === t.id} onClick={() => saveTarget(t)}>{targetBusy === t.id ? "Saving…" : "Save your target"}</button>}
+          </div>; })}
+        </>}
+      </section>}
       <section className="detail-section resolution-steps"><div className="steps-heading"><div><h3>Steps</h3><p className="muted">Break this resolution into small actions you can tick off.</p></div><span className="steps-count">{steps.filter(step => step.completed_at).length}/{steps.length}</span></div>
         <form className="step-form" onSubmit={addStep}><input value={stepTitle} onChange={e => setStepTitle(e.target.value)} placeholder="Add a step…" maxLength={160} required/><button type="submit" className="primary-button" disabled={stepsBusy || !stepTitle.trim()}>{stepsBusy ? "Saving…" : "Add step"}</button></form>
         {steps.length > 0 ? <ul className="step-list">{steps.map(step => <li key={step.id} className={step.completed_at ? "step-item completed" : "step-item"}><label><input type="checkbox" checked={!!step.completed_at} disabled={stepsBusy} onChange={() => toggleStep(step)}/><span>{step.title}</span></label><button type="button" className="step-delete" aria-label={`Delete ${step.title}`} title="Delete step" disabled={stepsBusy} onClick={() => deleteStep(step)}><X size={15}/></button></li>)}</ul> : <p className="muted">No steps yet. Add the first one above.</p>}
