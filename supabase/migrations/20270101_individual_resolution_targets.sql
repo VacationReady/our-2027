@@ -107,3 +107,30 @@ drop trigger if exists create_resolution_member_targets on public.resolutions;
 create trigger create_resolution_member_targets
 after insert on public.resolutions
 for each row execute function public.create_resolution_member_targets();
+
+-- If the second partner joins after a shared resolution was created, create their target too.
+create or replace function public.create_targets_for_new_household_member()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.resolution_targets (resolution_id, owner_id, target_value, unit, tracking_frequency)
+  select r.id, new.user_id,
+    case when r.success_criteria->>'target' ~ '^[0-9]+([.][0-9]+)?$'
+         then (r.success_criteria->>'target')::numeric else null end,
+    coalesce(r.success_criteria->>'unit',''),
+    case when r.tracking_frequency in ('daily','weekly','monthly','yearly')
+         then r.tracking_frequency else 'weekly' end
+  from public.resolutions r
+  where r.household_id = new.household_id and r.visibility = 'shared'
+  on conflict (resolution_id, owner_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists create_targets_for_new_household_member on public.household_members;
+create trigger create_targets_for_new_household_member
+after insert on public.household_members
+for each row execute function public.create_targets_for_new_household_member();
