@@ -204,16 +204,19 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     if (!progressResult.error) setProgressEntries((progressResult.data || []) as ProgressEntry[]);
     setLoadingUpdates(false);
   }
+  function localDateString(d: Date) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
   function periodStart(frequency: string) {
     const d = new Date();
     if (frequency === "once") return "0000-01-01";
-    if (frequency === "daily") return d.toLocaleDateString("en-CA");
+    if (frequency === "daily") return localDateString(d);
     if (frequency === "weekly") {
       const day = (d.getDay() + 6) % 7;
       d.setDate(d.getDate() - day);
     } else if (frequency === "monthly") d.setDate(1);
     else if (frequency === "yearly") { d.setMonth(0, 1); }
-    return d.toLocaleDateString("en-CA");
+    return localDateString(d);
   }
   function currentPeriodTotal(ownerId: string, frequency: string) {
     const start = periodStart(frequency);
@@ -228,7 +231,7 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     const supabase = createClient();
     const { data, error } = await supabase.from("resolution_progress_entries").insert({
       resolution_id: selected.id, owner_id: currentUserId, amount, note: progressNote.trim(),
-      logged_on: new Date().toLocaleDateString("en-CA"),
+      logged_on: localDateString(new Date()),
     }).select("id,resolution_id,owner_id,amount,note,logged_on,created_at").single();
     if (error || !data) {
       setStatusError(`Could not log progress: ${error?.message || "No entry was created."}`);
@@ -330,7 +333,7 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     setTargetBusy(targetRow.id); setStatusError("");
     const supabase = createClient();
     const { data, error } = await supabase.from("resolution_targets")
-      .update({ target_value: targetRow.target_value, current_value: targetRow.current_value, unit: targetRow.unit, tracking_frequency: targetRow.tracking_frequency, updated_at: new Date().toISOString() })
+      .update({ target_value: targetRow.target_value, unit: targetRow.unit, tracking_frequency: targetRow.tracking_frequency, updated_at: new Date().toISOString() })
       .eq("id", targetRow.id).eq("owner_id", currentUserId)
       .select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").single();
     if (error || !data) {
@@ -452,7 +455,7 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
           {selected.visibility === "shared" && (() => { const comparable = targets.length > 0 && targets.every(t => t.unit === targets[0].unit && t.target_value !== null); const totalTarget = targets.reduce((sum,t) => sum + (Number(t.target_value) || 0),0); const totalCurrent = targets.reduce((sum,t) => sum + (Number(t.current_value) || 0),0); return comparable ? <div className="detail-success"><b>Combined progress</b><p>{totalCurrent} / {totalTarget} {targets[0].unit} · {totalTarget > 0 ? Math.min(100, Math.round(totalCurrent / totalTarget * 100)) : 0}%</p></div> : null; })()}
           {targets.map(t => { const person = members.find(m => m.id === t.owner_id); const mine = t.owner_id === currentUserId; return <div className="target-card" key={t.id}><div className="steps-heading"><b>{mine ? "Your target" : (person?.name || "Partner") + "'s target"}</b><span className="muted">{t.current_value} / {t.target_value ?? "—"} {t.unit}</span></div>
             <div className="builder-inline"><label>Target<input type="number" min="0" step="any" disabled={!mine} value={t.target_value ?? ""} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, target_value: e.target.value === "" ? null : Number(e.target.value) } : x))}/></label><label>Unit<input disabled={!mine} value={t.unit} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, unit: e.target.value } : x))} placeholder="e.g. sessions, km, NZD"/></label></div>
-            <div className="builder-inline"><label>Progress to date<input type="number" min="0" step="any" disabled={!mine} value={t.current_value} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, current_value: Number(e.target.value) || 0 } : x))}/></label><label>Tracking period<select disabled={!mine} value={t.tracking_frequency} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, tracking_frequency: e.target.value } : x))}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="once">One-off</option></select></label></div>
+            <div className="builder-inline"><label>Progress to date<input type="text" readOnly value={t.current_value} aria-label="Total progress to date"/></label><label>Tracking period<select disabled={!mine} value={t.tracking_frequency} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, tracking_frequency: e.target.value } : x))}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="once">One-off</option></select></label></div>
             {mine && <button type="button" className="primary-button" disabled={targetBusy === t.id} onClick={() => saveTarget(t)}>{targetBusy === t.id ? "Saving…" : "Save your target"}</button>}
             {mine && selected.allow_progress_updates !== false && <div className="progress-log"><div className="steps-heading"><b>Log progress</b><span className="muted">This {t.tracking_frequency === "once" ? "overall" : t.tracking_frequency} · {currentPeriodTotal(t.owner_id, t.tracking_frequency)} {t.unit}</span></div>
               <form className="progress-entry-form" onSubmit={e => addProgressEntry(e, t)}><label>Amount<input type="number" min="0.01" step="any" required value={progressAmount} onChange={e => setProgressAmount(e.target.value)}/></label><label>Note (optional)<input value={progressNote} maxLength={240} onChange={e => setProgressNote(e.target.value)} placeholder="What did you do?"/></label><button className="primary-button" disabled={progressBusy || Number(progressAmount) <= 0}>{progressBusy ? "Saving…" : "Add entry"}</button></form>
