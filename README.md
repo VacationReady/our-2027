@@ -1,33 +1,65 @@
 # Our 2027
-A mobile-first private couples' resolutions and reflection app.
+
+A mobile-first private space for a couple to plan resolutions, track individual contributions to shared goals, and keep personal or shared reflections.
 
 ## Stack
-- Next.js App Router + TypeScript
-- Supabase Auth + Postgres + Row Level Security
-- Responsive PWA-ready UI
 
-## Setup
+- Next.js App Router, React and TypeScript
+- Supabase Auth and Postgres with Row Level Security
+- Responsive, installable web app manifest
+
+## Local setup
+
 1. Install Node.js 20.9+.
 2. Run `npm install`.
 3. Create a Supabase project.
-4. In Supabase SQL Editor, run `supabase/schema.sql`.
-5. Copy `.env.example` to `.env.local` and add the Supabase Project URL and publishable/anon key.
-6. In Supabase Authentication > URL Configuration, set the Site URL to your local URL and add `http://localhost:3000/**` to Redirect URLs.
-7. Run `npm run dev`.
+4. Run `supabase/schema.sql` in the Supabase SQL Editor for a new database.
+5. Run each SQL migration in `supabase/migrations` in filename order.
+6. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`.
+7. Configure Supabase Auth Site URL and allowed redirect URLs.
+8. Run `npm run dev`.
 
-## Current MVP
-- Landing, sign-up and sign-in screens
-- Supabase session middleware
-- Mobile-first dashboard and six agreed categories
-- Create personal or shared resolutions
-- Initial household, resolution, goal, milestone and reflection schema with RLS
+For an existing database, do not rerun the initial schema. Apply only migrations that have not already been run.
 
-## Next implementation steps
-- Household onboarding: create a household and invite the second partner with a one-time code.
-- Resolution detail screen: goals, milestones, owners, target dates and progress.
-- Reflection journal with per-entry visibility.
-- PWA manifest, icons and install experience.
-- Live updates and partner reactions.
+## Current functionality
+
+- Email/password sign-up and sign-in
+- Two-person household creation and invite-code joining
+- Six category-specific resolution forms
+- Personal and shared resolutions
+- Individual target rows for each partner on a shared resolution
+- Combined totals when both partners use the same unit
+- Resolution steps with completion and deletion
+- Resolution status changes, editing and creator-only deletion
+- Progress updates and comments
+- Private and shared reflection journal
+- Responsive dashboard overview and installable app manifest/icon
+
+## Database migrations
+
+Run these once, in order, after the initial schema (skip any already successfully applied):
+
+1. `20270101_category_specific_resolution_builder.sql`
+2. `20270101_resolution_updates.sql`
+3. `20270101_resolution_steps.sql`
+4. `20270101_individual_resolution_targets.sql`
+5. `20270101_progress_permission_policy_fix.sql`
+
+## Deployment workflow
+
+- `main` is the production branch.
+- Build and test changes on `feature/category-specific-resolution-builder`.
+- Review the Vercel Preview deployment before opening a pull request.
+- Merge to `main` only after preview and two-account checks pass.
+
+## Important current limitations
+
+- Individual target progress is a manually maintained cumulative value, not yet a dated activity log or automatically resetting weekly/monthly counter.
+- Dashboard changes are refreshed on page load; live realtime updates and notifications are not implemented.
+- Reflection entries can be created and deleted, but not edited.
+- Account password recovery and automated end-to-end tests still need implementation.
+- Offline caching and native push notifications are not implemented.
 
 ## Security notes
-Only the public Supabase publishable/anon key belongs in the browser environment. Never put a Supabase service-role key in `NEXT_PUBLIC_*` or client code. Review the SQL policies before production deployment and enable email confirmation / appropriate auth protections.
+
+Only the public Supabase publishable/anon key belongs in browser environment variables. Never expose a service-role key in client code or `NEXT_PUBLIC_*`. Row Level Security policies protect household, resolution, target, update, step and reflection records. Test personal/private visibility with both household accounts before production use.
