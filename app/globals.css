@@ -65,3 +65,26 @@
 .step-delete:hover { background:#fff0f0; color:#c43b3b; }
 .step-delete:disabled { opacity:.45; cursor:wait; }
 @media (max-width:520px) { .step-form { flex-direction:column; } .step-form .primary-button { width:100%; } }
+
+
+/* Individual partner targets */
+.target-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 12px;
+  border: 1px solid var(--line, #e8e5df);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+.target-card .steps-heading { align-items: center; }
+.target-card .builder-inline { margin: 0; }
+.target-card .primary-button { justify-self: start; min-height: 40px; }
+.detail-success {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #edf6ef;
+  color: #285c37;
+  margin: 12px 0;
+}
+.detail-success p { margin: 5px 0 0; }
