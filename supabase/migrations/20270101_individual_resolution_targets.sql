@@ -47,7 +47,7 @@ grant select, insert, update, delete on public.resolution_targets to authenticat
 -- Backfill individual target rows for existing resolutions and their household members.
 insert into public.resolution_targets (resolution_id, owner_id, target_value, unit, tracking_frequency)
 select r.id, hm.user_id,
-       case when r.success_criteria->>'target' ~ '^[0-9]+(\\.[0-9]+)?$'
+       case when r.success_criteria->>'target' ~ '^[0-9]+([.][0-9]+)?$'
             then (r.success_criteria->>'target')::numeric else null end,
        coalesce(r.success_criteria->>'unit',''),
        case when r.tracking_frequency in ('daily','weekly','monthly','yearly')
@@ -59,7 +59,7 @@ on conflict (resolution_id, owner_id) do nothing;
 
 insert into public.resolution_targets (resolution_id, owner_id, target_value, unit, tracking_frequency)
 select r.id, r.created_by,
-       case when r.success_criteria->>'target' ~ '^[0-9]+(\\.[0-9]+)?$'
+       case when r.success_criteria->>'target' ~ '^[0-9]+([.][0-9]+)?$'
             then (r.success_criteria->>'target')::numeric else null end,
        coalesce(r.success_criteria->>'unit',''),
        case when r.tracking_frequency in ('daily','weekly','monthly','yearly')
