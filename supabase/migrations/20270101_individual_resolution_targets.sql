@@ -67,3 +67,43 @@ select r.id, r.created_by,
 from public.resolutions r
 where r.visibility = 'personal'
 on conflict (resolution_id, owner_id) do nothing;
+
+-- Automatically create one target for each household member on new resolutions.
+create or replace function public.create_resolution_member_targets()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.visibility = 'shared' and new.household_id is not null then
+    insert into public.resolution_targets (resolution_id, owner_id, target_value, unit, tracking_frequency)
+    select new.id, hm.user_id,
+      case when new.success_criteria->>'target' ~ '^[0-9]+([.][0-9]+)?$'
+           then (new.success_criteria->>'target')::numeric else null end,
+      coalesce(new.success_criteria->>'unit',''),
+      case when new.tracking_frequency in ('daily','weekly','monthly','yearly')
+           then new.tracking_frequency else 'weekly' end
+    from public.household_members hm
+    where hm.household_id = new.household_id
+    on conflict (resolution_id, owner_id) do nothing;
+  else
+    insert into public.resolution_targets (resolution_id, owner_id, target_value, unit, tracking_frequency)
+    values (
+      new.id, new.created_by,
+      case when new.success_criteria->>'target' ~ '^[0-9]+([.][0-9]+)?$'
+           then (new.success_criteria->>'target')::numeric else null end,
+      coalesce(new.success_criteria->>'unit',''),
+      case when new.tracking_frequency in ('daily','weekly','monthly','yearly')
+           then new.tracking_frequency else 'weekly' end
+    )
+    on conflict (resolution_id, owner_id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists create_resolution_member_targets on public.resolutions;
+create trigger create_resolution_member_targets
+after insert on public.resolutions
+for each row execute function public.create_resolution_member_targets();
