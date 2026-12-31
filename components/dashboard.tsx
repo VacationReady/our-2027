@@ -14,6 +14,7 @@ type Resolution = {
 type Update = { id: string; author_id: string; entry_type: string; body: string; numeric_value: number | null; created_at: string };
 type ResolutionStep = { id: string; resolution_id: string; title: string; completed_at: string | null; sort_order: number };
 type ResolutionTarget = { id: string; resolution_id: string; owner_id: string; target_value: number | null; current_value: number; unit: string; tracking_frequency: string };
+type Reflection = { id: string; author_id: string; title: string; body: string; visibility: string; reflected_on: string; created_at: string };
 type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number" };
 const categories = [
   { name: "Health & fitness", icon: Activity, tint: "rose", desc: "Feel stronger, healthier and more energised." },
@@ -75,6 +76,12 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const [editDescription, setEditDescription] = useState("");
   const [editDate, setEditDate] = useState("");
   const [resolutionBusy, setResolutionBusy] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [reflections, setReflections] = useState<Reflection[]>([]);
+  const [reflectionTitle, setReflectionTitle] = useState("");
+  const [reflectionBody, setReflectionBody] = useState("");
+  const [reflectionVisibility, setReflectionVisibility] = useState("personal");
+  const [reflectionBusy, setReflectionBusy] = useState(false);
   const [updates, setUpdates] = useState<Update[]>([]);
   const [steps, setSteps] = useState<ResolutionStep[]>([]);
   const [targets, setTargets] = useState<ResolutionTarget[]>([]);
@@ -238,6 +245,33 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     setResolutions(v => v.map(r => r.id === selected.id ? { ...r, status: data.status } : r));
     setStatusBusy(false);
   }
+  async function openJournal() {
+    setJournalOpen(true);
+    const supabase = createClient();
+    const { data, error } = await supabase.from("reflections")
+      .select("id,author_id,title,body,visibility,reflected_on,created_at")
+      .eq("household_id", householdId).order("reflected_on", { ascending: false }).order("created_at", { ascending: false });
+    if (!error) setReflections((data || []) as Reflection[]);
+  }
+  async function saveReflection(e: FormEvent) {
+    e.preventDefault();
+    if (!reflectionBody.trim()) return;
+    setReflectionBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { data, error } = await supabase.from("reflections").insert({
+      household_id: householdId, author_id: currentUserId, title: reflectionTitle.trim(),
+      body: reflectionBody.trim(), visibility: reflectionVisibility, reflected_on: new Date().toISOString().slice(0,10),
+    }).select("id,author_id,title,body,visibility,reflected_on,created_at").single();
+    if (error) { setStatusError(`Could not save reflection: ${error.message}`); setReflectionBusy(false); return; }
+    setReflections(v => [data as Reflection, ...v]); setReflectionTitle(""); setReflectionBody(""); setReflectionBusy(false);
+  }
+  async function deleteReflection(reflection: Reflection) {
+    if (reflection.author_id !== currentUserId || !window.confirm("Delete this reflection?")) return;
+    const supabase = createClient();
+    const { error } = await supabase.from("reflections").delete().eq("id", reflection.id).eq("author_id", currentUserId);
+    if (error) { setStatusError(`Could not delete reflection: ${error.message}`); return; }
+    setReflections(v => v.filter(item => item.id !== reflection.id));
+  }
   async function signOut() { const supabase = createClient(); await supabase.auth.signOut(); router.push("/"); router.refresh(); }
 
   return <main className="app-shell">
@@ -246,13 +280,18 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
       <div className="page-content" id="top"><div className="greeting-row"><div><div className="eyebrow">A YEAR TOGETHER</div><h1>Good evening, {name}.</h1><p className="subheading">A fresh year. A chance to be intentional about what matters.</p></div><div className="sparkle-bubble"><Sparkles size={22}/></div></div>
         <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">A YEAR LIVED INTENTIONALLY</div><h2>Small steps.<br/><em>A life you love.</em></h2><p>Decide what matters, make a plan, and keep showing up for it.</p><button className="hero-button" onClick={() => { resetBuilder(); setShow(true); }}>Create a resolution <ArrowRight size={16}/></button></div><div className="hero-art" aria-hidden="true"><div className="sun-disc"/><div className="art-line line-a"/><div className="art-line line-b"/><div className="art-leaf">✳</div></div></section>
         <section className="section-block" id="categories"><div className="section-heading"><div><div className="eyebrow">THE THINGS THAT MATTER</div><h2>Your life, in six parts.</h2></div><span className="muted-count">06 CATEGORIES</span></div><div className="category-grid">{counts.map(c => { const Icon = c.icon; return <button className="category-card" key={c.name} onClick={() => { resetBuilder(c.name); setShow(true); }}><div className={`category-icon ${c.tint}`}><Icon size={19}/></div><div className="category-title">{c.name}</div><p>{c.desc}</p><div className="category-foot"><span>{c.count} {c.count === 1 ? "resolution" : "resolutions"}</span><ChevronRight size={16}/></div></button>; })}</div></section>
-        <section className="section-block resolutions-block" id="resolutions"><div className="section-heading"><div><div className="eyebrow">YOUR INTENTIONS, MADE REAL</div><h2>Resolutions</h2></div><button className="text-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Add resolution</button></div>
+        <section className="section-block resolutions-block" id="resolutions"><div className="section-heading"><div><div className="eyebrow">YOUR INTENTIONS, MADE REAL</div><h2>Resolutions</h2></div><div className="section-actions"><button className="text-button" onClick={openJournal}><BookOpen size={16}/> Reflections</button><button className="text-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Add resolution</button></div></div>
           {resolutions.length === 0 ? <div className="empty-state"><div className="empty-icon"><Target size={22}/></div><h3>Your story starts here.</h3><p>Add a resolution, then open it to record progress and reflections.</p><button className="outline-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Create a resolution</button></div> : <div className="resolution-list">{resolutions.map(r => <button type="button" className="resolution-row" key={r.id} onClick={() => openResolution(r)}><div className="resolution-dot"/><div className="resolution-main"><b>{r.title}</b><span>{r.category}</span></div><span className={`visibility-pill ${r.visibility}`}>{r.visibility === "shared" ? "Shared" : "Just me"}</span><ChevronRight size={17} className="row-chevron"/></button>)}</div>}
         </section>
         <section className="invite-strip"><div><div className="eyebrow">INVITE YOUR PARTNER</div><p>Share this code so they can join your space:</p></div><button type="button" className="invite-code" onClick={() => navigator.clipboard?.writeText(inviteCode)}>{inviteCode}<span>Copy</span></button></section>
         <footer className="page-footer">MADE FOR THE LIFE YOU’RE BUILDING <span>✳</span></footer>
       </div>
     </div>
+    {journalOpen && <div className="modal-backdrop" onClick={() => setJournalOpen(false)}><div className="modal-card detail-card journal-card" onClick={e => e.stopPropagation()}>
+      <div className="modal-top"><div><div className="eyebrow">PAUSE & LOOK BACK</div><h2>Our reflections</h2><p className="subheading">Capture what is changing, what matters and what you want to remember.</p></div><button className="icon-button" onClick={() => setJournalOpen(false)} aria-label="Close journal"><X size={19}/></button></div>
+      <form className="detail-section" onSubmit={saveReflection}><label>Title (optional)<input maxLength={120} value={reflectionTitle} onChange={e => setReflectionTitle(e.target.value)} placeholder="A small win, a lesson, a moment…"/></label><label>Your reflection<textarea rows={4} required value={reflectionBody} onChange={e => setReflectionBody(e.target.value)} placeholder="What went well? What felt difficult? What do you want to remember?"/></label><label>Who can see this?<select value={reflectionVisibility} onChange={e => setReflectionVisibility(e.target.value)}><option value="personal">Just me</option><option value="shared">Both of us</option></select></label><button className="primary-button full" disabled={reflectionBusy || !reflectionBody.trim()}>{reflectionBusy ? "Saving…" : "Save reflection"}</button></form>
+      <section className="detail-section"><h3>Previous reflections</h3>{reflections.length ? <div className="timeline">{reflections.map(item => <article className="timeline-item" key={item.id}><div className="timeline-dot"/><div className="reflection-entry"><div className="timeline-heading"><b>{item.title || "Reflection"}</b><time>{new Date(item.reflected_on + "T12:00:00").toLocaleDateString()}</time></div><p>{item.body}</p><div className="timeline-heading"><span className="muted">{item.visibility === "shared" ? "Shared" : "Private"} · {members.find(m => m.id === item.author_id)?.name || "You"}</span>{item.author_id === currentUserId && <button type="button" className="step-delete" onClick={() => deleteReflection(item)} aria-label="Delete reflection"><X size={14}/></button>}</div></div></article>)}</div> : <p className="muted">No reflections yet. Your first entry can be a small win or a lesson learned.</p>}</section>
+    </div></div>}
     {show && <div className="modal-backdrop" onClick={() => setShow(false)}><div className="modal-card resolution-builder" onClick={e => e.stopPropagation()}>
       <div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION</div><h2>Build a resolution</h2><p className="subheading">Choose a category to reveal its tailored questions.</p></div><button className="icon-button" onClick={() => setShow(false)} aria-label="Close"><X size={19}/></button></div>
       <form onSubmit={add}>
