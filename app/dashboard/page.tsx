@@ -2,4 +2,27 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Dashboard from "@/components/dashboard";
 import HouseholdSetup from "@/components/household-setup";
-export default async function DashboardPage(){const supabase=await createClient();const {data:{user}}=await supabase.auth.getUser();if(!user)redirect("/login");const {data:profile}=await supabase.from("profiles").select("full_name").eq("id",user.id).maybeSingle();const {data:membership}=await supabase.from("household_members").select("household_id").eq("user_id",user.id).maybeSingle();if(!membership)return <HouseholdSetup name={profile?.full_name||user.user_metadata?.full_name||"there"}/>;const {data:resolutions}=await supabase.from("resolutions").select("id,title,category,visibility,status,created_at").eq("household_id",membership.household_id).order("created_at",{ascending:false});const {data:household}=await supabase.from("households").select("invite_code,name").eq("id",membership.household_id).maybeSingle();return <Dashboard name={profile?.full_name||user.user_metadata?.full_name||"there"} householdId={membership.household_id} householdName={household?.name||"Our 2027"} inviteCode={household?.invite_code||""} resolutions={resolutions||[]}/>;}
+
+export default async function DashboardPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle();
+  const { data: membership } = await supabase.from("household_members").select("household_id").eq("user_id", user.id).maybeSingle();
+  if (!membership) return <HouseholdSetup name={profile?.full_name || user.user_metadata?.full_name || "there"} />;
+
+  const { data: resolutions } = await supabase.from("resolutions")
+    .select("id,title,description,category,visibility,status,created_at,measurement_type,success_criteria,category_details,tracking_frequency,target_date,allow_comments,allow_progress_updates,progress_update_permission,created_by")
+    .eq("household_id", membership.household_id)
+    .order("created_at", { ascending: false });
+
+  const { data: household } = await supabase.from("households").select("invite_code,name").eq("id", membership.household_id).maybeSingle();
+  return <Dashboard
+    name={profile?.full_name || user.user_metadata?.full_name || "there"}
+    householdId={membership.household_id}
+    householdName={household?.name || "Our 2027"}
+    inviteCode={household?.invite_code || ""}
+    resolutions={resolutions || []}
+  />;
+}
