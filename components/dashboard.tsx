@@ -3,10 +3,16 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Activity, ArrowRight, BookOpen, ChevronRight, Compass, Heart, House, LogOut, Plus, ShieldCheck, Sparkles, Target, Users, Wallet, X } from "lucide-react";
+import { Activity, ArrowRight, BookOpen, ChevronRight, Compass, Heart, House, LogOut, Plus, ShieldCheck, Sparkles, Target, Users, Wallet, X, MessageCircle, CalendarDays, CheckCircle2 } from "lucide-react";
 
-type Resolution = { id: string; title: string; category: string; visibility: string; status: string; created_at: string };
-type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number"; help?: string };
+type Resolution = {
+  id: string; title: string; description?: string; category: string; visibility: string; status: string; created_at: string;
+  measurement_type?: string; success_criteria?: Record<string, any>; category_details?: Record<string, string>;
+  tracking_frequency?: string; target_date?: string; allow_comments?: boolean; allow_progress_updates?: boolean;
+  progress_update_permission?: string; created_by?: string;
+};
+type Update = { id: string; author_id: string; entry_type: string; body: string; numeric_value: number | null; created_at: string };
+type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number" };
 const categories = [
   { name: "Health & fitness", icon: Activity, tint: "rose", desc: "Feel stronger, healthier and more energised." },
   { name: "Marriage & relationship", icon: Heart, tint: "pink", desc: "Keep choosing each other, in the everyday." },
@@ -46,7 +52,7 @@ const categoryFields: Record<string, { intro: string; fields: Field[] }> = {
     { key: "experience", label: "What experience do you want to have?", placeholder: "e.g. A South Island road trip" },
     { key: "participants", label: "Who is coming?", placeholder: "e.g. Both of us, whole family, friends" },
     { key: "location", label: "Where will it happen?", placeholder: "Location (if known)" },
-    { key: "budget", label: "Estimated budget (optional)", placeholder: "e.g. 1500 NZD", },
+    { key: "budget", label: "Estimated budget (optional)", placeholder: "e.g. 1500 NZD" },
   ] },
 };
 const measurementOptions = [
@@ -61,6 +67,12 @@ const measurementOptions = [
 export default function Dashboard({ name, householdId, householdName, inviteCode, resolutions: initial }: { name: string; householdId: string; householdName: string; inviteCode: string; resolutions: Resolution[] }) {
   const [resolutions, setResolutions] = useState(initial);
   const [show, setShow] = useState(false);
+  const [selected, setSelected] = useState<Resolution | null>(null);
+  const [updates, setUpdates] = useState<Update[]>([]);
+  const [loadingUpdates, setLoadingUpdates] = useState(false);
+  const [updateText, setUpdateText] = useState("");
+  const [updateType, setUpdateType] = useState<"progress" | "comment">("progress");
+  const [updateBusy, setUpdateBusy] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState(categories[0].name);
@@ -89,60 +101,80 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     e.preventDefault(); setSaving(true); setError("");
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { router.push("/login"); return; }
-    const successCriteria = {
-      type: measurement,
-      target: target.trim() ? Number(target) : null,
-      unit: unit.trim() || null,
-      frequency: measurement === "frequency" ? frequency : null,
-      custom_description: customMeasure.trim() || null,
-      target_date: targetDate || null,
-    };
+    if (!user) { router.push("/login"); setSaving(false); return; }
+    const successCriteria = { type: measurement, target: target.trim() ? Number(target) : null, unit: unit.trim() || null, frequency: measurement === "frequency" ? frequency : null, custom_description: customMeasure.trim() || null, target_date: targetDate || null };
     const { data, error } = await supabase.from("resolutions").insert({
-      household_id: householdId, title: title.trim(), description: description.trim(), category, visibility,
-      status: "active", created_by: user.id, measurement_type: measurement,
-      success_criteria: successCriteria, category_details: details,
-      tracking_frequency: measurement === "frequency" ? frequency : null,
-      allow_comments: allowComments, allow_progress_updates: true, progress_update_permission: progressPermission,
-      target_date: targetDate || null,
-    }).select("id,title,category,visibility,status,created_at").single();
+      household_id: householdId, title: title.trim(), description: description.trim(), category, visibility, status: "active", created_by: user.id,
+      measurement_type: measurement, success_criteria: successCriteria, category_details: details,
+      tracking_frequency: measurement === "frequency" ? frequency : null, allow_comments: allowComments,
+      allow_progress_updates: true, progress_update_permission: progressPermission, target_date: targetDate || null,
+    }).select("id,title,description,category,visibility,status,created_at,measurement_type,success_criteria,category_details,tracking_frequency,target_date,allow_comments,allow_progress_updates,progress_update_permission,created_by").single();
     if (error) { setError(error.message); setSaving(false); return; }
-    setResolutions(v => [data, ...v]); resetBuilder(); setShow(false); setSaving(false); router.refresh();
+    setResolutions(v => [data as Resolution, ...v]); resetBuilder(); setShow(false); setSaving(false);
+  }
+  async function openResolution(r: Resolution) {
+    setSelected(r); setUpdates([]); setUpdateText(""); setLoadingUpdates(true);
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", r.id).order("created_at", { ascending: false });
+    if (!error) setUpdates((data || []) as Update[]);
+    setLoadingUpdates(false);
+  }
+  async function addUpdate(e: FormEvent) {
+    e.preventDefault(); if (!selected || !updateText.trim()) return;
+    setUpdateBusy(true);
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setUpdateBusy(false); router.push("/login"); return; }
+    const { data, error } = await supabase.from("resolution_updates").insert({ resolution_id: selected.id, author_id: user.id, entry_type: updateType, body: updateText.trim() }).select("id,author_id,entry_type,body,numeric_value,created_at").single();
+    if (error) { alert(error.message); setUpdateBusy(false); return; }
+    setUpdates(v => [data as Update, ...v]); setUpdateText(""); setUpdateBusy(false);
+  }
+  async function changeStatus(status: string) {
+    if (!selected) return;
+    const supabase = createClient();
+    const { error } = await supabase.from("resolutions").update({ status }).eq("id", selected.id);
+    if (error) { alert(error.message); return; }
+    setSelected({ ...selected, status }); setResolutions(v => v.map(r => r.id === selected.id ? { ...r, status } : r));
   }
   async function signOut() { const supabase = createClient(); await supabase.auth.signOut(); router.push("/"); router.refresh(); }
 
   return <main className="app-shell">
-    <aside className="sidebar"><div className="brand"><div className="brand-mark"><Heart size={16}/></div><span>OUR <b>2027</b></span></div><div className="side-label">YOUR SPACE</div><nav><a className="nav-item active"><House size={17}/> Overview</a><a className="nav-item" href="#resolutions"><Target size={17}/> Resolutions</a><a className="nav-item" href="#categories"><Compass size={17}/> Categories</a></nav><div className="sidebar-bottom"><div className="profile-chip"><div className="avatar">{name.slice(0,1).toUpperCase()}</div><div><b>{name}</b><small>Your account</small></div><button className="icon-button" onClick={signOut} aria-label="Sign out"><LogOut size={16}/></button></div></div></aside>
+    <aside className="sidebar"><div className="brand"><div className="brand-mark"><Heart size={16}/></div><span>OUR <b>2027</b></span></div><div className="side-label">YOUR SPACE</div><nav><a className="nav-item active" href="#top"><House size={17}/> Overview</a><a className="nav-item" href="#resolutions"><Target size={17}/> Resolutions</a><a className="nav-item" href="#categories"><Compass size={17}/> Categories</a></nav><div className="sidebar-bottom"><div className="profile-chip"><div className="avatar">{name.slice(0,1).toUpperCase()}</div><div><b>{name}</b><small>Your account</small></div><button className="icon-button" onClick={signOut} aria-label="Sign out"><LogOut size={16}/></button></div></div></aside>
     <div className="main-area"><header className="topbar"><div className="mobile-brand"><Heart size={17}/> OUR 2027</div><div className="topbar-right"><span className="private-label"><ShieldCheck size={14}/> {householdName.toUpperCase()}</span><div className="avatar small">{name.slice(0,1).toUpperCase()}</div></div></header>
-      <div className="page-content"><div className="greeting-row"><div><div className="eyebrow">THURSDAY, 1 JANUARY 2027</div><h1>Good evening, {name}.</h1><p className="subheading">A fresh year. A chance to be intentional about what matters.</p></div><div className="sparkle-bubble"><Sparkles size={22}/></div></div>
-        <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">A YEAR LIVED INTENTIONALLY</div><h2>Small steps.<br/><em>A life you love.</em></h2><p>Decide what matters, make a plan, and keep showing up for it.</p><button className="hero-button" onClick={() => { resetBuilder(); setShow(true); }}>Create your first resolution <ArrowRight size={16}/></button></div><div className="hero-art" aria-hidden="true"><div className="sun-disc"/><div className="art-line line-a"/><div className="art-line line-b"/><div className="art-leaf">✳</div></div></section>
+      <div className="page-content" id="top"><div className="greeting-row"><div><div className="eyebrow">A YEAR TOGETHER</div><h1>Good evening, {name}.</h1><p className="subheading">A fresh year. A chance to be intentional about what matters.</p></div><div className="sparkle-bubble"><Sparkles size={22}/></div></div>
+        <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">A YEAR LIVED INTENTIONALLY</div><h2>Small steps.<br/><em>A life you love.</em></h2><p>Decide what matters, make a plan, and keep showing up for it.</p><button className="hero-button" onClick={() => { resetBuilder(); setShow(true); }}>Create a resolution <ArrowRight size={16}/></button></div><div className="hero-art" aria-hidden="true"><div className="sun-disc"/><div className="art-line line-a"/><div className="art-line line-b"/><div className="art-leaf">✳</div></div></section>
         <section className="section-block" id="categories"><div className="section-heading"><div><div className="eyebrow">THE THINGS THAT MATTER</div><h2>Your life, in six parts.</h2></div><span className="muted-count">06 CATEGORIES</span></div><div className="category-grid">{counts.map(c => { const Icon = c.icon; return <button className="category-card" key={c.name} onClick={() => { resetBuilder(c.name); setShow(true); }}><div className={`category-icon ${c.tint}`}><Icon size={19}/></div><div className="category-title">{c.name}</div><p>{c.desc}</p><div className="category-foot"><span>{c.count} {c.count === 1 ? "resolution" : "resolutions"}</span><ChevronRight size={16}/></div></button>; })}</div></section>
         <section className="section-block resolutions-block" id="resolutions"><div className="section-heading"><div><div className="eyebrow">YOUR INTENTIONS, MADE REAL</div><h2>Resolutions</h2></div><button className="text-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Add resolution</button></div>
-          {resolutions.length === 0 ? <div className="empty-state"><div className="empty-icon"><Target size={22}/></div><h3>Your story starts here.</h3><p>Add a resolution, then break it into goals and milestones as you go.</p><button className="outline-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Create a resolution</button></div> : <div className="resolution-list">{resolutions.map(r => <div className="resolution-row" key={r.id}><div className="resolution-dot"/><div className="resolution-main"><b>{r.title}</b><span>{r.category}</span></div><span className={`visibility-pill ${r.visibility}`}>{r.visibility === "shared" ? "Shared" : "Just me"}</span><ChevronRight size={17} className="row-chevron"/></div>)}</div>}
+          {resolutions.length === 0 ? <div className="empty-state"><div className="empty-icon"><Target size={22}/></div><h3>Your story starts here.</h3><p>Add a resolution, then open it to record progress and reflections.</p><button className="outline-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Create a resolution</button></div> : <div className="resolution-list">{resolutions.map(r => <button type="button" className="resolution-row" key={r.id} onClick={() => openResolution(r)}><div className="resolution-dot"/><div className="resolution-main"><b>{r.title}</b><span>{r.category}</span></div><span className={`visibility-pill ${r.visibility}`}>{r.visibility === "shared" ? "Shared" : "Just me"}</span><ChevronRight size={17} className="row-chevron"/></button>)}</div>}
         </section>
         <section className="invite-strip"><div><div className="eyebrow">INVITE YOUR PARTNER</div><p>Share this code so they can join your space:</p></div><button type="button" className="invite-code" onClick={() => navigator.clipboard?.writeText(inviteCode)}>{inviteCode}<span>Copy</span></button></section>
         <footer className="page-footer">MADE FOR THE LIFE YOU’RE BUILDING <span>✳</span></footer>
       </div>
     </div>
     {show && <div className="modal-backdrop" onClick={() => setShow(false)}><div className="modal-card resolution-builder" onClick={e => e.stopPropagation()}>
-      <div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION · STEP 1 OF 1</div><h2>Build a resolution</h2><p className="subheading">Give it a clear purpose and a way to recognise progress.</p></div><button className="icon-button" onClick={() => setShow(false)} aria-label="Close"><X size={19}/></button></div>
+      <div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION</div><h2>Build a resolution</h2><p className="subheading">Choose a category to reveal its tailored questions.</p></div><button className="icon-button" onClick={() => setShow(false)} aria-label="Close"><X size={19}/></button></div>
       <form onSubmit={add}>
         <label>What do you want to work towards?<input autoFocus required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} placeholder="Give your resolution a clear name"/></label>
         <label>What does this mean to you? (optional)<textarea rows={2} value={description} onChange={e => setDescription(e.target.value)} placeholder="Add context, motivation or what success will feel like."/></label>
-        <label>Category<select value={category} onChange={e => { setCategory(e.target.value); setDetails({}); }}>{categories.map(c => <option key={c.name}>{c.name}</option>)}</select></label>
-        <section className="builder-section"><h3>{category}</h3><p>{selectedCategory.intro}</p><div className="builder-fields">{selectedCategory.fields.map(field => <label key={field.key}>{field.label}<input type={field.type || "text"} value={details[field.key] || ""} onChange={e => setDetails(v => ({ ...v, [field.key]: e.target.value }))} placeholder={field.placeholder}/>{field.help && <small>{field.help}</small>}</label>)}</div></section>
+        <label>Category<select value={category} onChange={e => { setCategory(e.target.value); setDetails({}); }} required>{categories.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}</select></label>
+        <section className="builder-section"><h3>{category}</h3><p>{selectedCategory.intro}</p><div className="builder-fields">{selectedCategory.fields.map(field => <label key={field.key}>{field.label}<input type={field.type || "text"} value={details[field.key] || ""} onChange={e => setDetails(v => ({ ...v, [field.key]: e.target.value }))} placeholder={field.placeholder}/></label>)}</div></section>
         <section className="builder-section"><h3>How will you measure success?</h3><p>Choose the tracking method that best fits this resolution.</p><div className="measurement-grid">{measurementOptions.map(option => <button type="button" key={option.value} className={measurement === option.value ? "measurement-option selected" : "measurement-option"} onClick={() => setMeasurement(option.value)}><b>{option.label}</b><small>{option.description}</small></button>)}</div>
           {measurement === "frequency" && <label>How often is your target?<select value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>}
           {(measurement === "frequency" || measurement === "numeric") && <div className="builder-inline"><label>{measurement === "frequency" ? "Target number" : "Target amount"}<input type="number" min="0" step="any" value={target} onChange={e => setTarget(e.target.value)} placeholder={measurement === "frequency" ? "e.g. 3" : "e.g. 10000"}/></label><label>Unit<input value={unit} onChange={e => setUnit(e.target.value)} placeholder={measurement === "frequency" ? "e.g. sessions" : "e.g. NZD, km, kg"}/></label></div>}
-          {measurement === "milestone" && <label>What milestones will mark progress?<textarea rows={2} value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="List the key steps you'll complete."/></label>}
-          {measurement === "custom" && <label>Describe how you'll measure success<textarea rows={2} required value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="Describe what success looks like and how you'll record it."/></label>}
-          {measurement === "reflection" && <label>What questions will guide your reflections?<textarea rows={2} value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="e.g. What went well? What would I change?"/></label>}
+          {(measurement === "milestone" || measurement === "custom" || measurement === "reflection") && <label>{measurement === "milestone" ? "What milestones will mark progress?" : measurement === "reflection" ? "What questions will guide your reflections?" : "Describe how you'll measure success"}<textarea rows={3} required={measurement === "custom"} value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder={measurement === "milestone" ? "List the key steps you'll complete." : measurement === "reflection" ? "e.g. What went well? What would I change?" : "Describe what success looks like and how you'll record it."}/></label>}
           <label>Target date (optional)<input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)}/></label>
         </section>
-        <section className="builder-section"><h3>How will you work on this together?</h3><fieldset><legend>Who can add progress updates?</legend><div className="visibility-options"><button type="button" className={progressPermission === "both" ? "selected" : ""} onClick={() => setProgressPermission("both")}><Users size={17}/><b>Both partners</b><small>Either of you can update it</small></button><button type="button" className={progressPermission === "owner" ? "selected" : ""} onClick={() => setProgressPermission("owner")}><ShieldCheck size={17}/><b>Creator only</b><small>Only you can add updates</small></button></div></fieldset><label className="builder-check"><input type="checkbox" checked={allowComments} onChange={e => setAllowComments(e.target.checked)}/> Allow comments and progress notes</label></section>
-        <fieldset><legend>Who is this resolution for?</legend><div className="visibility-options"><button type="button" className={visibility === "shared" ? "selected" : ""} onClick={() => setVisibility("shared")}><Users size={17}/><b>Both of us</b><small>Visible to both partners</small></button><button type="button" className={visibility === "personal" ? "selected" : ""} onClick={() => setVisibility("personal")}><ShieldCheck size={17}/><b>Just me</b><small>Only you can see it</small></button></div></fieldset>
+        <section className="builder-section"><h3>Progress and privacy</h3><fieldset><legend>Who can add progress updates?</legend><div className="visibility-options"><button type="button" className={progressPermission === "both" ? "selected" : ""} onClick={() => setProgressPermission("both")}><Users size={17}/><b>Both partners</b><small>Either of you can update it</small></button><button type="button" className={progressPermission === "owner" ? "selected" : ""} onClick={() => setProgressPermission("owner")}><ShieldCheck size={17}/><b>Creator only</b><small>Only you can add updates</small></button></div></fieldset><label className="builder-check"><input type="checkbox" checked={allowComments} onChange={e => setAllowComments(e.target.checked)}/> Allow comments</label><fieldset><legend>Who is this resolution for?</legend><div className="visibility-options"><button type="button" className={visibility === "shared" ? "selected" : ""} onClick={() => setVisibility("shared")}><Users size={17}/><b>Both of us</b><small>Visible to both partners</small></button><button type="button" className={visibility === "personal" ? "selected" : ""} onClick={() => setVisibility("personal")}><ShieldCheck size={17}/><b>Just me</b><small>Only you can see it</small></button></div></fieldset></section>
         {error && <div className="form-error">{error}</div>}<button className="primary-button full" disabled={saving || !title.trim()}>{saving ? "Saving…" : "Create resolution"}<ArrowRight size={16}/></button>
       </form>
+    </div></div>}
+    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="modal-card detail-card" onClick={e => e.stopPropagation()}>
+      <div className="modal-top"><div><div className="eyebrow">{selected.category}</div><h2>{selected.title}</h2><p className="subheading">{selected.description || "Your resolution for 2027."}</p></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={19}/></button></div>
+      <div className="detail-meta"><span><Target size={14}/> {selected.measurement_type || "completion"}</span>{selected.target_date && <span><CalendarDays size={14}/> Due {selected.target_date}</span>}<span className={`visibility-pill ${selected.visibility}`}>{selected.visibility === "shared" ? "Shared" : "Just me"}</span></div>
+      {selected.category_details && Object.keys(selected.category_details).length > 0 && <section className="detail-section"><h3>Plan</h3>{Object.entries(selected.category_details).filter(([,v]) => v).map(([k,v]) => <p key={k}><b>{k.replaceAll("_"," ")}:</b> {v}</p>)}</section>}
+      {selected.success_criteria && <section className="detail-section"><h3>Success measure</h3><p>{selected.measurement_type === "frequency" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""} · ${selected.success_criteria.frequency || "weekly"}` : selected.measurement_type === "numeric" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""}` : selected.success_criteria.custom_description || "Record progress as you go."}</p></section>}
+      <div className="detail-status"><label>Status<select value={selected.status} onChange={e => changeStatus(e.target.value)}><option value="active">In progress</option><option value="paused">Paused</option><option value="completed">Completed</option><option value="archived">Archived</option></select></label></div>
+      <section className="detail-section"><h3><MessageCircle size={16}/> Progress & updates</h3>{selected.allow_progress_updates !== false && <form className="update-form" onSubmit={addUpdate}><select value={updateType} onChange={e => setUpdateType(e.target.value as "progress" | "comment")}><option value="progress">Progress update</option>{selected.allow_comments !== false && <option value="comment">Comment</option>}</select><textarea rows={3} value={updateText} onChange={e => setUpdateText(e.target.value)} placeholder="What progress have you made? Add a note, reflection or next step." required/><button className="primary-button full" disabled={updateBusy || !updateText.trim()}>{updateBusy ? "Posting…" : "Post update"}</button></form>}{loadingUpdates ? <p className="muted">Loading timeline…</p> : updates.length ? <div className="timeline">{updates.map(u => <article className="timeline-item" key={u.id}><div className="timeline-dot"/><div><div className="timeline-heading"><b>{u.entry_type === "comment" ? "Comment" : "Progress update"}</b><time>{new Date(u.created_at).toLocaleString()}</time></div><p>{u.body}</p></div></article>)}</div> : <p className="muted">No updates yet. Add the first one above.</p>}</section>
     </div></div>}
   </main>;
 }
