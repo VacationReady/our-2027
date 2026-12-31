@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Activity, ArrowRight, BookOpen, ChevronRight, Compass, Heart, House, LogOut, Plus, ShieldCheck, Sparkles, Target, Users, Wallet, X, MessageCircle, CalendarDays, CheckCircle2 } from "lucide-react";
@@ -115,6 +115,51 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const visibleResolutions = resolutions.filter(r => r.status !== "archived");
   const completedResolutions = visibleResolutions.filter(r => r.status === "completed").length;
   const activeResolutions = visibleResolutions.filter(r => r.status === "active").length;
+
+  // Keep both partners' dashboards current without requiring a manual refresh.
+  useEffect(() => {
+    const supabase = createClient();
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const refreshDashboard = async () => {
+      const { data } = await supabase.from("resolutions")
+        .select("id,title,description,category,visibility,status,created_at,measurement_type,success_criteria,category_details,tracking_frequency,target_date,allow_comments,allow_progress_updates,progress_update_permission,created_by")
+        .eq("household_id", householdId).order("created_at", { ascending: false });
+      if (data) setResolutions(data as Resolution[]);
+    };
+    const refreshSelected = async () => {
+      if (!selected) return;
+      const [u, s, t] = await Promise.all([
+        supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", selected.id).order("created_at", { ascending: false }),
+        supabase.from("resolution_steps").select("id,resolution_id,title,completed_at,sort_order").eq("resolution_id", selected.id).order("sort_order", { ascending: true }),
+        supabase.from("resolution_targets").select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").eq("resolution_id", selected.id),
+      ]);
+      if (u.data) setUpdates(u.data as Update[]);
+      if (s.data) setSteps(s.data as ResolutionStep[]);
+      if (t.data) setTargets(t.data as ResolutionTarget[]);
+    };
+    const scheduleRefresh = (fn: () => Promise<void>) => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => { void fn(); }, 180);
+    };
+    const channel = supabase.channel(`household-live-${householdId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "resolutions", filter: `household_id=eq.${householdId}` }, () => scheduleRefresh(refreshDashboard));
+    if (selected) {
+      for (const table of ["resolution_updates", "resolution_steps", "resolution_targets"]) {
+        channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `resolution_id=eq.${selected.id}` }, () => scheduleRefresh(refreshSelected));
+      }
+    }
+    if (journalOpen) {
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "reflections", filter: `household_id=eq.${householdId}` }, () => scheduleRefresh(async () => {
+        const { data } = await supabase.from("reflections").select("id,author_id,title,body,visibility,reflected_on,created_at").eq("household_id", householdId).order("reflected_on", { ascending: false }).order("created_at", { ascending: false });
+        if (data) setReflections(data as Reflection[]);
+      }));
+    }
+    channel.subscribe();
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [householdId, selected?.id, journalOpen]);
 
   function resetBuilder(nextCategory = categories[0].name) {
     setTitle(""); setDescription(""); setCategory(nextCategory); setVisibility("shared"); setMeasurement("frequency");
