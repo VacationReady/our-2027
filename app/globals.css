@@ -88,3 +88,6 @@
   margin: 12px 0;
 }
 .detail-success p { margin: 5px 0 0; }
+
+.modal-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.modal-actions .text-button { white-space: nowrap; }
