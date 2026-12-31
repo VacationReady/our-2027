@@ -24,6 +24,7 @@ For an existing database, do not rerun the initial schema. Apply only migrations
 ## Current functionality
 
 - Email/password sign-up and sign-in
+- Forgotten-password email flow with secure password update
 - Two-person household creation and invite-code joining
 - Six category-specific resolution forms
 - Personal and shared resolutions
@@ -60,7 +61,7 @@ Run these once, in order, after the initial schema (skip any already successfull
 - Progress targets are still manually maintained cumulative values; dated entries and automatic weekly/monthly resets are not implemented.
 - Live updates depend on Supabase Realtime being enabled for the tables in the new migration; notifications are not implemented.
 - Reflection entries can be created, edited by their author, and deleted by their author.
-- Account password recovery and automated end-to-end tests still need implementation.
+- Automated end-to-end tests, offline caching and native push notifications still need implementation.
 - Offline caching and native push notifications are not implemented.
 
 ## Security notes
