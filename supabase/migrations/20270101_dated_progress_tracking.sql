@@ -1,10 +1,14 @@
 -- Dated progress entries with automatic lifetime totals and per-period summaries.
 alter table public.resolution_targets
-  add column if not exists baseline_value numeric not null default 0;
+  add column if not exists baseline_value numeric;
 
 update public.resolution_targets
 set baseline_value = current_value
-where baseline_value = 0 and current_value <> 0;
+where baseline_value is null;
+
+alter table public.resolution_targets
+  alter column baseline_value set default 0,
+  alter column baseline_value set not null;
 
 create table if not exists public.resolution_progress_entries (
   id uuid primary key default gen_random_uuid(),
