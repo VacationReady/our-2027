@@ -1,7 +1,148 @@
 "use client";
-import { useMemo,useState, type FormEvent } from "react";import {useRouter} from "next/navigation";import {createClient} from "@/lib/supabase/client";import {Activity,ArrowRight,BookOpen,Check,ChevronRight,Compass,Heart,House,LogOut,Plus,ShieldCheck,Sparkles,Target,Users,Wallet,X} from "lucide-react";
-type Resolution={id:string;title:string;category:string;visibility:string;status:string;created_at:string};
-const categories=[{name:"Health & fitness",icon:Activity,tint:"rose",desc:"Feel stronger, healthier and more energised."},{name:"Marriage & relationship",icon:Heart,tint:"pink",desc:"Keep choosing each other, in the everyday."},{name:"Parenting & family",icon:Users,tint:"amber",desc:"Create a home and memories that matter."},{name:"Financial goals",icon:Wallet,tint:"green",desc:"Build security and make intentional choices."},{name:"Personal development",icon:BookOpen,tint:"violet",desc:"Learn, grow and become who you want to be."},{name:"Experiences & adventures",icon:Compass,tint:"blue",desc:"Make room for stories worth remembering."}];
-export default function Dashboard({name,householdId,householdName,inviteCode,resolutions:initial}:{name:string;householdId:string;householdName:string;inviteCode:string;resolutions:Resolution[]}){const [resolutions,setResolutions]=useState(initial);const [show,setShow]=useState(false);const [title,setTitle]=useState("");const [category,setCategory]=useState(categories[0].name);const [visibility,setVisibility]=useState("shared");const [saving,setSaving]=useState(false);const [error,setError]=useState("");const router=useRouter();const counts=useMemo(()=>categories.map(c=>({...c,count:resolutions.filter(r=>r.category===c.name&&r.status!=="archived").length})),[resolutions]);async function add(e:FormEvent){e.preventDefault();setSaving(true);setError("");const supabase=createClient();const {data:{user}}=await supabase.auth.getUser();if(!user){router.push("/login");return;}const {data,error}=await supabase.from("resolutions").insert({household_id:householdId,title:title.trim(),category,visibility,status:"active",created_by:user.id}).select("id,title,category,visibility,status,created_at").single();if(error){setError(error.message);setSaving(false);return;}setResolutions(v=>[data,...v]);setTitle("");setShow(false);setSaving(false);router.refresh();}
-async function signOut(){const supabase=createClient();await supabase.auth.signOut();router.push("/");router.refresh();}
-return <main className="app-shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><Heart size={16}/></div><span>OUR <b>2027</b></span></div><div className="side-label">YOUR SPACE</div><nav><a className="nav-item active"><House size={17}/> Overview</a><a className="nav-item" href="#resolutions"><Target size={17}/> Resolutions</a><a className="nav-item" href="#categories"><Compass size={17}/> Categories</a></nav><div className="sidebar-bottom"><div className="profile-chip"><div className="avatar">{name.slice(0,1).toUpperCase()}</div><div><b>{name}</b><small>Your account</small></div><button className="icon-button" onClick={signOut} aria-label="Sign out"><LogOut size={16}/></button></div></div></aside><div className="main-area"><header className="topbar"><div className="mobile-brand"><Heart size={17}/> OUR 2027</div><div className="topbar-right"><span className="private-label"><ShieldCheck size={14}/> {householdName.toUpperCase()}</span><div className="avatar small">{name.slice(0,1).toUpperCase()}</div></div></header><div className="page-content"><div className="greeting-row"><div><div className="eyebrow">THURSDAY, 1 JANUARY 2027</div><h1>Good evening, {name}.</h1><p className="subheading">A fresh year. A chance to be intentional about what matters.</p></div><div className="sparkle-bubble"><Sparkles size={22}/></div></div><section className="hero-card"><div className="hero-copy"><div className="hero-kicker">A YEAR LIVED INTENTIONALLY</div><h2>Small steps.<br/><em>A life you love.</em></h2><p>Decide what matters, make a plan, and keep showing up for it.</p><button className="hero-button" onClick={()=>setShow(true)}>Create your first resolution <ArrowRight size={16}/></button></div><div className="hero-art" aria-hidden="true"><div className="sun-disc"/><div className="art-line line-a"/><div className="art-line line-b"/><div className="art-leaf">✳</div></div></section><section className="section-block" id="categories"><div className="section-heading"><div><div className="eyebrow">THE THINGS THAT MATTER</div><h2>Your life, in six parts.</h2></div><span className="muted-count">06 CATEGORIES</span></div><div className="category-grid">{counts.map(c=>{const Icon=c.icon;return <button className="category-card" key={c.name} onClick={()=>{setCategory(c.name);setShow(true);}}><div className={`category-icon ${c.tint}`}><Icon size={19}/></div><div className="category-title">{c.name}</div><p>{c.desc}</p><div className="category-foot"><span>{c.count} {c.count===1?"resolution":"resolutions"}</span><ChevronRight size={16}/></div></button>})}</div></section><section className="section-block resolutions-block" id="resolutions"><div className="section-heading"><div><div className="eyebrow">YOUR INTENTIONS, MADE REAL</div><h2>Resolutions</h2></div><button className="text-button" onClick={()=>setShow(true)}><Plus size={16}/> Add resolution</button></div>{resolutions.length===0?<div className="empty-state"><div className="empty-icon"><Target size={22}/></div><h3>Your story starts here.</h3><p>Add a resolution, then break it into goals and milestones as you go.</p><button className="outline-button" onClick={()=>setShow(true)}><Plus size={16}/> Create a resolution</button></div>:<div className="resolution-list">{resolutions.map(r=><div className="resolution-row" key={r.id}><div className="resolution-dot"/><div className="resolution-main"><b>{r.title}</b><span>{r.category}</span></div><span className={`visibility-pill ${r.visibility}`}>{r.visibility==="shared"?"Shared":"Just me"}</span><ChevronRight size={17} className="row-chevron"/></div>)}</div>}</section><section className="invite-strip"><div><div className="eyebrow">INVITE YOUR PARTNER</div><p>Share this code so they can join your space:</p></div><button type="button" className="invite-code" onClick={()=>navigator.clipboard?.writeText(inviteCode)}>{inviteCode}<span>Copy</span></button></section><footer className="page-footer">MADE FOR THE LIFE YOU’RE BUILDING <span>✳</span></footer></div></div>{show&&<div className="modal-backdrop" onClick={()=>setShow(false)}><div className="modal-card" onClick={e=>e.stopPropagation()}><div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION</div><h2>New resolution</h2></div><button className="icon-button" onClick={()=>setShow(false)} aria-label="Close"><X size={19}/></button></div><form onSubmit={add}><label>What do you want to work towards?<input autoFocus required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Make more time for each other"/></label><label>Choose a category<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c.name}>{c.name}</option>)}</select></label><fieldset><legend>Who is this for?</legend><div className="visibility-options"><button type="button" className={visibility==="shared"?"selected":""} onClick={()=>setVisibility("shared")}><Users size={17}/><b>Both of us</b><small>Visible to both partners</small></button><button type="button" className={visibility==="personal"?"selected":""} onClick={()=>setVisibility("personal")}><ShieldCheck size={17}/><b>Just me</b><small>Only you can see it</small></button></div></fieldset>{error&&<div className="form-error">{error}</div>}<button className="primary-button full" disabled={saving||!title.trim()}>{saving?"Saving…":"Create resolution"}<ArrowRight size={16}/></button></form></div></div>}</main>}
+
+import { useMemo, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { Activity, ArrowRight, BookOpen, ChevronRight, Compass, Heart, House, LogOut, Plus, ShieldCheck, Sparkles, Target, Users, Wallet, X } from "lucide-react";
+
+type Resolution = { id: string; title: string; category: string; visibility: string; status: string; created_at: string };
+type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number"; help?: string };
+const categories = [
+  { name: "Health & fitness", icon: Activity, tint: "rose", desc: "Feel stronger, healthier and more energised." },
+  { name: "Marriage & relationship", icon: Heart, tint: "pink", desc: "Keep choosing each other, in the everyday." },
+  { name: "Parenting & family", icon: Users, tint: "amber", desc: "Create a home and memories that matter." },
+  { name: "Financial goals", icon: Wallet, tint: "green", desc: "Build security and make intentional choices." },
+  { name: "Personal development", icon: BookOpen, tint: "violet", desc: "Learn, grow and become who you want to be." },
+  { name: "Experiences & adventures", icon: Compass, tint: "blue", desc: "Make room for stories worth remembering." },
+];
+const categoryFields: Record<string, { intro: string; fields: Field[] }> = {
+  "Health & fitness": { intro: "Define the health, fitness or wellbeing change you're working towards.", fields: [
+    { key: "focus", label: "What area are you focusing on?", placeholder: "e.g. Strength, running, sleep, nutrition" },
+    { key: "starting_point", label: "Where are you starting from?", placeholder: "Your current baseline (optional)" },
+    { key: "plan", label: "What activities will help you get there?", placeholder: "e.g. Gym sessions, walks, meal planning" },
+  ] },
+  "Marriage & relationship": { intro: "Make the intention practical, positive and meaningful for your relationship.", fields: [
+    { key: "focus", label: "What part of your relationship will this nurture?", placeholder: "e.g. Quality time, communication, affection" },
+    { key: "activity", label: "What will you actually do together?", placeholder: "e.g. A date night without phones" },
+    { key: "commitment", label: "What commitment will each of you make?", placeholder: "Describe how you'll both contribute" },
+  ] },
+  "Parenting & family": { intro: "Capture the family experience or parenting change you want to create.", fields: [
+    { key: "who", label: "Who is involved?", placeholder: "e.g. All of us, just the children" },
+    { key: "activity", label: "What will you do differently or more often?", placeholder: "e.g. One family adventure each weekend" },
+    { key: "meaning", label: "Why is this important to your family?", placeholder: "The memory, value or outcome you're aiming for" },
+  ] },
+  "Financial goals": { intro: "Set a clear money goal and decide how you'll measure contributions.", fields: [
+    { key: "purpose", label: "What are you saving for or changing?", placeholder: "e.g. Emergency fund, house deposit, reduce debt" },
+    { key: "starting_amount", label: "Starting amount (optional)", placeholder: "0", type: "number" },
+    { key: "currency", label: "Currency", placeholder: "e.g. NZD" },
+    { key: "contribution_plan", label: "How will you contribute?", placeholder: "e.g. Automatic transfer every payday" },
+  ] },
+  "Personal development": { intro: "Turn personal growth into a specific skill, habit or learning journey.", fields: [
+    { key: "skill", label: "What skill, habit or area will you develop?", placeholder: "e.g. Learn te reo Māori, read more" },
+    { key: "motivation", label: "Why does this matter to you?", placeholder: "What will change if you achieve it?" },
+    { key: "method", label: "How will you practise or learn?", placeholder: "e.g. Course, daily practice, reading" },
+  ] },
+  "Experiences & adventures": { intro: "Plan an experience worth looking forward to and remembering.", fields: [
+    { key: "experience", label: "What experience do you want to have?", placeholder: "e.g. A South Island road trip" },
+    { key: "participants", label: "Who is coming?", placeholder: "e.g. Both of us, whole family, friends" },
+    { key: "location", label: "Where will it happen?", placeholder: "Location (if known)" },
+    { key: "budget", label: "Estimated budget (optional)", placeholder: "e.g. 1500 NZD", },
+  ] },
+};
+const measurementOptions = [
+  { value: "frequency", label: "Frequency", description: "Track how often you do something" },
+  { value: "numeric", label: "Numeric target", description: "Reach a number, amount or distance" },
+  { value: "milestone", label: "Milestones", description: "Complete steps along the way" },
+  { value: "completion", label: "Completion", description: "Mark the resolution done when achieved" },
+  { value: "reflection", label: "Reflection", description: "Record how things are going" },
+  { value: "custom", label: "Custom", description: "Define your own measure of success" },
+];
+
+export default function Dashboard({ name, householdId, householdName, inviteCode, resolutions: initial }: { name: string; householdId: string; householdName: string; inviteCode: string; resolutions: Resolution[] }) {
+  const [resolutions, setResolutions] = useState(initial);
+  const [show, setShow] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState(categories[0].name);
+  const [visibility, setVisibility] = useState("shared");
+  const [measurement, setMeasurement] = useState("frequency");
+  const [target, setTarget] = useState("");
+  const [unit, setUnit] = useState("");
+  const [frequency, setFrequency] = useState("weekly");
+  const [targetDate, setTargetDate] = useState("");
+  const [customMeasure, setCustomMeasure] = useState("");
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const [allowComments, setAllowComments] = useState(true);
+  const [progressPermission, setProgressPermission] = useState("both");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const router = useRouter();
+  const counts = useMemo(() => categories.map(c => ({ ...c, count: resolutions.filter(r => r.category === c.name && r.status !== "archived").length })), [resolutions]);
+  const selectedCategory = categoryFields[category];
+
+  function resetBuilder(nextCategory = categories[0].name) {
+    setTitle(""); setDescription(""); setCategory(nextCategory); setVisibility("shared"); setMeasurement("frequency");
+    setTarget(""); setUnit(""); setFrequency("weekly"); setTargetDate(""); setCustomMeasure(""); setDetails({});
+    setAllowComments(true); setProgressPermission("both"); setError("");
+  }
+  async function add(e: FormEvent) {
+    e.preventDefault(); setSaving(true); setError("");
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { router.push("/login"); return; }
+    const successCriteria = {
+      type: measurement,
+      target: target.trim() ? Number(target) : null,
+      unit: unit.trim() || null,
+      frequency: measurement === "frequency" ? frequency : null,
+      custom_description: customMeasure.trim() || null,
+      target_date: targetDate || null,
+    };
+    const { data, error } = await supabase.from("resolutions").insert({
+      household_id: householdId, title: title.trim(), description: description.trim(), category, visibility,
+      status: "active", created_by: user.id, measurement_type: measurement,
+      success_criteria: successCriteria, category_details: details,
+      tracking_frequency: measurement === "frequency" ? frequency : null,
+      allow_comments: allowComments, allow_progress_updates: true, progress_update_permission: progressPermission,
+      target_date: targetDate || null,
+    }).select("id,title,category,visibility,status,created_at").single();
+    if (error) { setError(error.message); setSaving(false); return; }
+    setResolutions(v => [data, ...v]); resetBuilder(); setShow(false); setSaving(false); router.refresh();
+  }
+  async function signOut() { const supabase = createClient(); await supabase.auth.signOut(); router.push("/"); router.refresh(); }
+
+  return <main className="app-shell">
+    <aside className="sidebar"><div className="brand"><div className="brand-mark"><Heart size={16}/></div><span>OUR <b>2027</b></span></div><div className="side-label">YOUR SPACE</div><nav><a className="nav-item active"><House size={17}/> Overview</a><a className="nav-item" href="#resolutions"><Target size={17}/> Resolutions</a><a className="nav-item" href="#categories"><Compass size={17}/> Categories</a></nav><div className="sidebar-bottom"><div className="profile-chip"><div className="avatar">{name.slice(0,1).toUpperCase()}</div><div><b>{name}</b><small>Your account</small></div><button className="icon-button" onClick={signOut} aria-label="Sign out"><LogOut size={16}/></button></div></div></aside>
+    <div className="main-area"><header className="topbar"><div className="mobile-brand"><Heart size={17}/> OUR 2027</div><div className="topbar-right"><span className="private-label"><ShieldCheck size={14}/> {householdName.toUpperCase()}</span><div className="avatar small">{name.slice(0,1).toUpperCase()}</div></div></header>
+      <div className="page-content"><div className="greeting-row"><div><div className="eyebrow">THURSDAY, 1 JANUARY 2027</div><h1>Good evening, {name}.</h1><p className="subheading">A fresh year. A chance to be intentional about what matters.</p></div><div className="sparkle-bubble"><Sparkles size={22}/></div></div>
+        <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">A YEAR LIVED INTENTIONALLY</div><h2>Small steps.<br/><em>A life you love.</em></h2><p>Decide what matters, make a plan, and keep showing up for it.</p><button className="hero-button" onClick={() => { resetBuilder(); setShow(true); }}>Create your first resolution <ArrowRight size={16}/></button></div><div className="hero-art" aria-hidden="true"><div className="sun-disc"/><div className="art-line line-a"/><div className="art-line line-b"/><div className="art-leaf">✳</div></div></section>
+        <section className="section-block" id="categories"><div className="section-heading"><div><div className="eyebrow">THE THINGS THAT MATTER</div><h2>Your life, in six parts.</h2></div><span className="muted-count">06 CATEGORIES</span></div><div className="category-grid">{counts.map(c => { const Icon = c.icon; return <button className="category-card" key={c.name} onClick={() => { resetBuilder(c.name); setShow(true); }}><div className={`category-icon ${c.tint}`}><Icon size={19}/></div><div className="category-title">{c.name}</div><p>{c.desc}</p><div className="category-foot"><span>{c.count} {c.count === 1 ? "resolution" : "resolutions"}</span><ChevronRight size={16}/></div></button>; })}</div></section>
+        <section className="section-block resolutions-block" id="resolutions"><div className="section-heading"><div><div className="eyebrow">YOUR INTENTIONS, MADE REAL</div><h2>Resolutions</h2></div><button className="text-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Add resolution</button></div>
+          {resolutions.length === 0 ? <div className="empty-state"><div className="empty-icon"><Target size={22}/></div><h3>Your story starts here.</h3><p>Add a resolution, then break it into goals and milestones as you go.</p><button className="outline-button" onClick={() => { resetBuilder(); setShow(true); }}><Plus size={16}/> Create a resolution</button></div> : <div className="resolution-list">{resolutions.map(r => <div className="resolution-row" key={r.id}><div className="resolution-dot"/><div className="resolution-main"><b>{r.title}</b><span>{r.category}</span></div><span className={`visibility-pill ${r.visibility}`}>{r.visibility === "shared" ? "Shared" : "Just me"}</span><ChevronRight size={17} className="row-chevron"/></div>)}</div>}
+        </section>
+        <section className="invite-strip"><div><div className="eyebrow">INVITE YOUR PARTNER</div><p>Share this code so they can join your space:</p></div><button type="button" className="invite-code" onClick={() => navigator.clipboard?.writeText(inviteCode)}>{inviteCode}<span>Copy</span></button></section>
+        <footer className="page-footer">MADE FOR THE LIFE YOU’RE BUILDING <span>✳</span></footer>
+      </div>
+    </div>
+    {show && <div className="modal-backdrop" onClick={() => setShow(false)}><div className="modal-card resolution-builder" onClick={e => e.stopPropagation()}>
+      <div className="modal-top"><div><div className="eyebrow">MAKE AN INTENTION · STEP 1 OF 1</div><h2>Build a resolution</h2><p className="subheading">Give it a clear purpose and a way to recognise progress.</p></div><button className="icon-button" onClick={() => setShow(false)} aria-label="Close"><X size={19}/></button></div>
+      <form onSubmit={add}>
+        <label>What do you want to work towards?<input autoFocus required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} placeholder="Give your resolution a clear name"/></label>
+        <label>What does this mean to you? (optional)<textarea rows={2} value={description} onChange={e => setDescription(e.target.value)} placeholder="Add context, motivation or what success will feel like."/></label>
+        <label>Category<select value={category} onChange={e => { setCategory(e.target.value); setDetails({}); }}>{categories.map(c => <option key={c.name}>{c.name}</option>)}</select></label>
+        <section className="builder-section"><h3>{category}</h3><p>{selectedCategory.intro}</p><div className="builder-fields">{selectedCategory.fields.map(field => <label key={field.key}>{field.label}<input type={field.type || "text"} value={details[field.key] || ""} onChange={e => setDetails(v => ({ ...v, [field.key]: e.target.value }))} placeholder={field.placeholder}/>{field.help && <small>{field.help}</small>}</label>)}</div></section>
+        <section className="builder-section"><h3>How will you measure success?</h3><p>Choose the tracking method that best fits this resolution.</p><div className="measurement-grid">{measurementOptions.map(option => <button type="button" key={option.value} className={measurement === option.value ? "measurement-option selected" : "measurement-option"} onClick={() => setMeasurement(option.value)}><b>{option.label}</b><small>{option.description}</small></button>)}</div>
+          {measurement === "frequency" && <label>How often is your target?<select value={frequency} onChange={e => setFrequency(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>}
+          {(measurement === "frequency" || measurement === "numeric") && <div className="builder-inline"><label>{measurement === "frequency" ? "Target number" : "Target amount"}<input type="number" min="0" step="any" value={target} onChange={e => setTarget(e.target.value)} placeholder={measurement === "frequency" ? "e.g. 3" : "e.g. 10000"}/></label><label>Unit<input value={unit} onChange={e => setUnit(e.target.value)} placeholder={measurement === "frequency" ? "e.g. sessions" : "e.g. NZD, km, kg"}/></label></div>}
+          {measurement === "milestone" && <label>What milestones will mark progress?<textarea rows={2} value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="List the key steps you'll complete."/></label>}
+          {measurement === "custom" && <label>Describe how you'll measure success<textarea rows={2} required value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="Describe what success looks like and how you'll record it."/></label>}
+          {measurement === "reflection" && <label>What questions will guide your reflections?<textarea rows={2} value={customMeasure} onChange={e => setCustomMeasure(e.target.value)} placeholder="e.g. What went well? What would I change?"/></label>}
+          <label>Target date (optional)<input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)}/></label>
+        </section>
+        <section className="builder-section"><h3>How will you work on this together?</h3><fieldset><legend>Who can add progress updates?</legend><div className="visibility-options"><button type="button" className={progressPermission === "both" ? "selected" : ""} onClick={() => setProgressPermission("both")}><Users size={17}/><b>Both partners</b><small>Either of you can update it</small></button><button type="button" className={progressPermission === "owner" ? "selected" : ""} onClick={() => setProgressPermission("owner")}><ShieldCheck size={17}/><b>Creator only</b><small>Only you can add updates</small></button></div></fieldset><label className="builder-check"><input type="checkbox" checked={allowComments} onChange={e => setAllowComments(e.target.checked)}/> Allow comments and progress notes</label></section>
+        <fieldset><legend>Who is this resolution for?</legend><div className="visibility-options"><button type="button" className={visibility === "shared" ? "selected" : ""} onClick={() => setVisibility("shared")}><Users size={17}/><b>Both of us</b><small>Visible to both partners</small></button><button type="button" className={visibility === "personal" ? "selected" : ""} onClick={() => setVisibility("personal")}><ShieldCheck size={17}/><b>Just me</b><small>Only you can see it</small></button></div></fieldset>
+        {error && <div className="form-error">{error}</div>}<button className="primary-button full" disabled={saving || !title.trim()}>{saving ? "Saving…" : "Create resolution"}<ArrowRight size={16}/></button>
+      </form>
+    </div></div>}
+  </main>;
+}
