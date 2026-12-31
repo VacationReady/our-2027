@@ -91,3 +91,8 @@
 
 .modal-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .modal-actions .text-button { white-space: nowrap; }
+
+.section-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.journal-card { max-width: 760px; }
+.reflection-entry { min-width: 0; width: 100%; }
+.reflection-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
