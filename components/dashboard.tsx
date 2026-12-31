@@ -14,6 +14,7 @@ type Resolution = {
 type Update = { id: string; author_id: string; entry_type: string; body: string; numeric_value: number | null; created_at: string };
 type ResolutionStep = { id: string; resolution_id: string; title: string; completed_at: string | null; sort_order: number };
 type ResolutionTarget = { id: string; resolution_id: string; owner_id: string; target_value: number | null; current_value: number; unit: string; tracking_frequency: string };
+type ProgressEntry = { id: string; resolution_id: string; owner_id: string; amount: number; note: string; logged_on: string; created_at: string };
 type Reflection = { id: string; author_id: string; title: string; body: string; visibility: string; reflected_on: string; created_at: string };
 type Field = { key: string; label: string; placeholder: string; type?: "text" | "date" | "number" };
 const categories = [
@@ -86,6 +87,10 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
   const [updates, setUpdates] = useState<Update[]>([]);
   const [steps, setSteps] = useState<ResolutionStep[]>([]);
   const [targets, setTargets] = useState<ResolutionTarget[]>([]);
+  const [progressEntries, setProgressEntries] = useState<ProgressEntry[]>([]);
+  const [progressAmount, setProgressAmount] = useState("1");
+  const [progressNote, setProgressNote] = useState("");
+  const [progressBusy, setProgressBusy] = useState(false);
   const [targetBusy, setTargetBusy] = useState<string | null>(null);
   const [stepTitle, setStepTitle] = useState("");
   const [stepsBusy, setStepsBusy] = useState(false);
@@ -129,14 +134,16 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     };
     const refreshSelected = async () => {
       if (!selected) return;
-      const [u, s, t] = await Promise.all([
+      const [u, s, t, p] = await Promise.all([
         supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", selected.id).order("created_at", { ascending: false }),
         supabase.from("resolution_steps").select("id,resolution_id,title,completed_at,sort_order").eq("resolution_id", selected.id).order("sort_order", { ascending: true }),
         supabase.from("resolution_targets").select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").eq("resolution_id", selected.id),
+        supabase.from("resolution_progress_entries").select("id,resolution_id,owner_id,amount,note,logged_on,created_at").eq("resolution_id", selected.id).order("logged_on", { ascending: false }).order("created_at", { ascending: false }),
       ]);
       if (u.data) setUpdates(u.data as Update[]);
       if (s.data) setSteps(s.data as ResolutionStep[]);
       if (t.data) setTargets(t.data as ResolutionTarget[]);
+      if (p.data) setProgressEntries(p.data as ProgressEntry[]);
     };
     const scheduleRefresh = (fn: () => Promise<void>) => {
       if (refreshTimer) clearTimeout(refreshTimer);
@@ -145,7 +152,7 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     const channel = supabase.channel(`household-live-${householdId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "resolutions", filter: `household_id=eq.${householdId}` }, () => scheduleRefresh(refreshDashboard));
     if (selected) {
-      for (const table of ["resolution_updates", "resolution_steps", "resolution_targets"]) {
+      for (const table of ["resolution_updates", "resolution_steps", "resolution_targets", "resolution_progress_entries"]) {
         channel.on("postgres_changes", { event: "*", schema: "public", table, filter: `resolution_id=eq.${selected.id}` }, () => scheduleRefresh(refreshSelected));
       }
     }
@@ -183,17 +190,69 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
     setResolutions(v => [data as Resolution, ...v]); resetBuilder(); setShow(false); setSaving(false);
   }
   async function openResolution(r: Resolution) {
-    setSelected(r); setUpdates([]); setSteps([]); setUpdateText(""); setStepTitle(""); setLoadingUpdates(true); setStatusError("");
+    setSelected(r); setUpdates([]); setSteps([]); setProgressEntries([]); setProgressAmount("1"); setProgressNote(""); setUpdateText(""); setStepTitle(""); setLoadingUpdates(true); setStatusError("");
     const supabase = createClient();
-    const [updatesResult, stepsResult, targetsResult] = await Promise.all([
+    const [updatesResult, stepsResult, targetsResult, progressResult] = await Promise.all([
       supabase.from("resolution_updates").select("id,author_id,entry_type,body,numeric_value,created_at").eq("resolution_id", r.id).order("created_at", { ascending: false }),
       supabase.from("resolution_steps").select("id,resolution_id,title,completed_at,sort_order").eq("resolution_id", r.id).order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
       supabase.from("resolution_targets").select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency").eq("resolution_id", r.id),
+      supabase.from("resolution_progress_entries").select("id,resolution_id,owner_id,amount,note,logged_on,created_at").eq("resolution_id", r.id).order("logged_on", { ascending: false }).order("created_at", { ascending: false }),
     ]);
     if (!updatesResult.error) setUpdates((updatesResult.data || []) as Update[]);
     if (!stepsResult.error) setSteps((stepsResult.data || []) as ResolutionStep[]);
     if (!targetsResult.error) setTargets((targetsResult.data || []) as ResolutionTarget[]);
+    if (!progressResult.error) setProgressEntries((progressResult.data || []) as ProgressEntry[]);
     setLoadingUpdates(false);
+  }
+  function periodStart(frequency: string) {
+    const d = new Date();
+    if (frequency === "once") return "0000-01-01";
+    if (frequency === "daily") return d.toLocaleDateString("en-CA");
+    if (frequency === "weekly") {
+      const day = (d.getDay() + 6) % 7;
+      d.setDate(d.getDate() - day);
+    } else if (frequency === "monthly") d.setDate(1);
+    else if (frequency === "yearly") { d.setMonth(0, 1); }
+    return d.toLocaleDateString("en-CA");
+  }
+  function currentPeriodTotal(ownerId: string, frequency: string) {
+    const start = periodStart(frequency);
+    return progressEntries.filter(entry => entry.owner_id === ownerId && entry.logged_on >= start)
+      .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+  }
+  async function addProgressEntry(e: FormEvent, targetRow: ResolutionTarget) {
+    e.preventDefault();
+    const amount = Number(progressAmount);
+    if (!selected || targetRow.owner_id !== currentUserId || !Number.isFinite(amount) || amount <= 0) return;
+    setProgressBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { data, error } = await supabase.from("resolution_progress_entries").insert({
+      resolution_id: selected.id, owner_id: currentUserId, amount, note: progressNote.trim(),
+      logged_on: new Date().toLocaleDateString("en-CA"),
+    }).select("id,resolution_id,owner_id,amount,note,logged_on,created_at").single();
+    if (error || !data) {
+      setStatusError(`Could not log progress: ${error?.message || "No entry was created."}`);
+      setProgressBusy(false); return;
+    }
+    setProgressEntries(v => [data as ProgressEntry, ...v]);
+    const { data: refreshedTarget } = await supabase.from("resolution_targets")
+      .select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency")
+      .eq("id", targetRow.id).single();
+    if (refreshedTarget) setTargets(v => v.map(t => t.id === targetRow.id ? refreshedTarget as ResolutionTarget : t));
+    setProgressAmount("1"); setProgressNote(""); setProgressBusy(false);
+  }
+  async function deleteProgressEntry(entry: ProgressEntry, targetRow: ResolutionTarget) {
+    if (entry.owner_id !== currentUserId) return;
+    setProgressBusy(true); setStatusError("");
+    const supabase = createClient();
+    const { error } = await supabase.from("resolution_progress_entries").delete().eq("id", entry.id).eq("owner_id", currentUserId);
+    if (error) { setStatusError(`Could not delete progress entry: ${error.message}`); setProgressBusy(false); return; }
+    setProgressEntries(v => v.filter(item => item.id !== entry.id));
+    const { data } = await supabase.from("resolution_targets")
+      .select("id,resolution_id,owner_id,target_value,current_value,unit,tracking_frequency")
+      .eq("id", targetRow.id).single();
+    if (data) setTargets(v => v.map(t => t.id === targetRow.id ? data as ResolutionTarget : t));
+    setProgressBusy(false);
   }
   async function addUpdate(e: FormEvent) {
     e.preventDefault(); if (!selected || !updateText.trim()) return;
@@ -388,13 +447,17 @@ export default function Dashboard({ name, householdId, householdName, inviteCode
       <div className="detail-meta"><span><Target size={14}/> {selected.measurement_type || "completion"}</span>{selected.target_date && <span><CalendarDays size={14}/> Due {selected.target_date}</span>}<span className={`visibility-pill ${selected.visibility}`}>{selected.visibility === "shared" ? "Shared" : "Just me"}</span></div>
       {selected.category_details && Object.keys(selected.category_details).length > 0 && <section className="detail-section"><h3>Plan</h3>{Object.entries(selected.category_details).filter(([,v]) => v).map(([k,v]) => <p key={k}><b>{k.replaceAll("_"," ")}:</b> {v}</p>)}</section>}
       {selected.success_criteria && <section className="detail-section"><h3>Success measure</h3><p>{selected.measurement_type === "frequency" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""} · ${selected.success_criteria.frequency || "weekly"}` : selected.measurement_type === "numeric" ? `Target: ${selected.success_criteria.target || "Not set"} ${selected.success_criteria.unit || ""}` : selected.success_criteria.custom_description || "Record progress as you go."}</p></section>}
-      {selected.visibility === "shared" && <section className="detail-section"><div className="steps-heading"><div><h3>Our individual targets</h3><p className="muted">You each have your own target and progress towards the shared resolution.</p></div></div>
+      {(selected.visibility === "shared" || selected.visibility === "personal") && <section className="detail-section"><div className="steps-heading"><div><h3>{selected.visibility === "shared" ? "Our individual targets" : "Your target"}</h3><p className="muted">{selected.visibility === "shared" ? "You each have your own target and progress towards the shared resolution." : "Track your own progress towards this resolution."}</p></div></div>
         {targets.length === 0 ? <p className="muted">Individual targets are being prepared. Close and reopen this resolution in a moment.</p> : <>
-          {(() => { const comparable = targets.length > 0 && targets.every(t => t.unit === targets[0].unit && t.target_value !== null); const totalTarget = targets.reduce((sum,t) => sum + (Number(t.target_value) || 0),0); const totalCurrent = targets.reduce((sum,t) => sum + (Number(t.current_value) || 0),0); return comparable ? <div className="detail-success"><b>Combined progress</b><p>{totalCurrent} / {totalTarget} {targets[0].unit} · {totalTarget > 0 ? Math.min(100, Math.round(totalCurrent / totalTarget * 100)) : 0}%</p></div> : null; })()}
+          {selected.visibility === "shared" && (() => { const comparable = targets.length > 0 && targets.every(t => t.unit === targets[0].unit && t.target_value !== null); const totalTarget = targets.reduce((sum,t) => sum + (Number(t.target_value) || 0),0); const totalCurrent = targets.reduce((sum,t) => sum + (Number(t.current_value) || 0),0); return comparable ? <div className="detail-success"><b>Combined progress</b><p>{totalCurrent} / {totalTarget} {targets[0].unit} · {totalTarget > 0 ? Math.min(100, Math.round(totalCurrent / totalTarget * 100)) : 0}%</p></div> : null; })()}
           {targets.map(t => { const person = members.find(m => m.id === t.owner_id); const mine = t.owner_id === currentUserId; return <div className="target-card" key={t.id}><div className="steps-heading"><b>{mine ? "Your target" : (person?.name || "Partner") + "'s target"}</b><span className="muted">{t.current_value} / {t.target_value ?? "—"} {t.unit}</span></div>
             <div className="builder-inline"><label>Target<input type="number" min="0" step="any" disabled={!mine} value={t.target_value ?? ""} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, target_value: e.target.value === "" ? null : Number(e.target.value) } : x))}/></label><label>Unit<input disabled={!mine} value={t.unit} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, unit: e.target.value } : x))} placeholder="e.g. sessions, km, NZD"/></label></div>
             <div className="builder-inline"><label>Progress to date<input type="number" min="0" step="any" disabled={!mine} value={t.current_value} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, current_value: Number(e.target.value) || 0 } : x))}/></label><label>Tracking period<select disabled={!mine} value={t.tracking_frequency} onChange={e => setTargets(v => v.map(x => x.id === t.id ? { ...x, tracking_frequency: e.target.value } : x))}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="once">One-off</option></select></label></div>
             {mine && <button type="button" className="primary-button" disabled={targetBusy === t.id} onClick={() => saveTarget(t)}>{targetBusy === t.id ? "Saving…" : "Save your target"}</button>}
+            {mine && selected.allow_progress_updates !== false && <div className="progress-log"><div className="steps-heading"><b>Log progress</b><span className="muted">This {t.tracking_frequency === "once" ? "overall" : t.tracking_frequency} · {currentPeriodTotal(t.owner_id, t.tracking_frequency)} {t.unit}</span></div>
+              <form className="progress-entry-form" onSubmit={e => addProgressEntry(e, t)}><label>Amount<input type="number" min="0.01" step="any" required value={progressAmount} onChange={e => setProgressAmount(e.target.value)}/></label><label>Note (optional)<input value={progressNote} maxLength={240} onChange={e => setProgressNote(e.target.value)} placeholder="What did you do?"/></label><button className="primary-button" disabled={progressBusy || Number(progressAmount) <= 0}>{progressBusy ? "Saving…" : "Add entry"}</button></form>
+              <div className="progress-history"><b>Recent entries</b>{progressEntries.filter(entry => entry.owner_id === t.owner_id).slice(0,8).map(entry => <div className="progress-history-row" key={entry.id}><span><b>{entry.amount} {t.unit}</b> <time>{entry.logged_on}</time>{entry.note && <small>{entry.note}</small>}</span><button type="button" className="step-delete" disabled={progressBusy} onClick={() => deleteProgressEntry(entry,t)} aria-label="Delete progress entry"><X size={13}/></button></div>)}{progressEntries.every(entry => entry.owner_id !== t.owner_id) && <p className="muted">No progress entries yet.</p>}</div>
+            </div>}
           </div>; })}
         </>}
       </section>}
