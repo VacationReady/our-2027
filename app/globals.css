@@ -119,3 +119,20 @@
   .overview-stat span { font-size: 10px; }
   .overview-stat b { font-size: 21px; }
 }
+
+
+/* Dated progress logging */
+.progress-log { display:grid; gap:12px; padding-top:14px; border-top:1px solid #edf0eb; }
+.progress-entry-form { display:grid; grid-template-columns:minmax(70px,.55fr) minmax(120px,1.4fr) auto; align-items:end; gap:9px; }
+.progress-entry-form label { display:grid; gap:6px; font-size:10px; font-weight:600; color:#60685e; }
+.progress-entry-form input { min-width:0; width:100%; border:1px solid #e3e5df; border-radius:10px; background:#fff; padding:11px 12px; outline:none; color:#292b27; font:inherit; font-size:11px; }
+.progress-entry-form input:focus { border-color:#91a18f; box-shadow:0 0 0 3px #eaf0e8; }
+.progress-entry-form .primary-button { white-space:nowrap; padding:11px 15px; font-size:10px; }
+.progress-history { display:grid; gap:7px; }
+.progress-history> b { font-size:10px; color:#6d766a; }
+.progress-history-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; background:#f8f9f7; }
+.progress-history-row>span { display:grid; gap:3px; min-width:0; }
+.progress-history-row b { font-size:10px; color:#4c584b; }
+.progress-history-row time { font-size:9px; color:#92988e; margin-left:5px; }
+.progress-history-row small { font-size:10px; color:#777f74; overflow-wrap:anywhere; }
+@media(max-width:640px) { .progress-entry-form { grid-template-columns:1fr 1fr; } .progress-entry-form label:nth-child(2) { grid-column:1 / -1; grid-row:2; } .progress-entry-form .primary-button { grid-column:1 / -1; grid-row:3; width:100%; } }
