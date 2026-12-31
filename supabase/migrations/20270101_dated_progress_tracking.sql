@@ -81,17 +81,30 @@ create trigger refresh_resolution_target_total
 after insert or delete on public.resolution_progress_entries
 for each row execute function public.refresh_resolution_target_total();
 
--- Include the dated log in Supabase Realtime when the standard publication exists.
-do $$
+-- Enable live changes for all shared dashboard tables.
+do $
+declare
+  table_name text;
 begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
-     and not exists (
-       select 1 from pg_publication_tables
-       where pubname = 'supabase_realtime'
-         and schemaname = 'public'
-         and tablename = 'resolution_progress_entries'
-     ) then
-    alter publication supabase_realtime add table public.resolution_progress_entries;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach table_name in array array[
+      'resolutions',
+      'resolution_updates',
+      'resolution_steps',
+      'resolution_targets',
+      'resolution_progress_entries',
+      'reflections'
+    ]
+    loop
+      if not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime'
+          and schemaname = 'public'
+          and tablename = table_name
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', table_name);
+      end if;
+    end loop;
   end if;
 end
-$$;
+$;
